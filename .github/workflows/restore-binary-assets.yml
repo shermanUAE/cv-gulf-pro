@@ -1,0 +1,50 @@
+name: Restore binary assets (temporary)
+on:
+  push:
+    paths:
+      - ".github/workflows/restore-binary-assets.yml"
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  restore:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Download binary assets from live production and verify SHA-256
+        run: |
+          set -euo pipefail
+          mkdir -p .restore
+          cat > .restore/expected.sha256 <<'EOF'
+dbf957cf88f2b19c313303462c488951ac4c25c8fe11e965cfddc873a8aa9f87  public/favicon.ico
+691e0c891a38637ae6bbdb69700f8042cb0724a137bee615068ffdb92244f61f  public/fonts/IBMPlexSansArabic-Bold.ttf
+6f611412270a132bbac838da9259d4c68569b4175f3b3b8fa3fa36a30b56dab9  public/fonts/IBMPlexSansArabic-Regular.ttf
+1df075a380fc7cb898acf64c1f7b3b4dd780de3caa860178bf929de35817a913  public/fonts/NotoSans-Bold.ttf
+478c558ea716033cd60c03438f628dfa75694dcf6b5f6d505a2f05fd2b4f3823  public/fonts/NotoSans-Regular.ttf
+12e828dcc2f00e06ef5fe7c14c66b5bd0e45e7c0a415a1091dee5c32f8aee52f  public/images/abu-dhabi-corniche.jpg
+964c61e97cdb63703fc539c1aae4ca836a5bfaad934ed6803735d1a8fa5f9b5f  public/images/dubai-difc-parallax.jpg
+2bcfc81b943e013ec74c8346a162a3f31656d9d131a10751d0b860c04db168fb  public/images/dubai-hero-skyline.jpg
+56f0ea7d6847b3f2e04d7f43d1b9349bd3396a52ec925f82cf5b2ed707c3fc7b  public/images/dubai-marina-twilight.jpg
+97a1e72009a3b5f24d7ca64deffbb9a4fac3ecc793ee856836727efa0dcd7490  public/images/mock-interviewer-avatar.jpg
+bd2f4505f7437ac402efe5c0f2415fba2481816999c0e72a2c1acf8da8706393  public/images/template-classic.png
+c88bf27587fa799dba8b8a8da13bfbbd1f8a8d12790a03748e57cfc4bf56fc47  public/images/template-creative.png
+f155208e3f5e38f68eff2b4f2cb41fbffb93d2b0f79e071f4c9437b66b4eaf99  public/images/template-modern.png
+fe866d678964d4950bb329585f5c8af451ad6224281d2b425d058284b76b9027  public/og-image.png
+EOF
+          while read -r hash path; do
+            mkdir -p "$(dirname "$path")"
+            curl -fsSL --retry 3 "https://www.cvgulfpro.com/${path#public/}" -o "$path"
+          done < .restore/expected.sha256
+          sha256sum -c .restore/expected.sha256
+          rm -rf .restore
+      - name: Commit verified binaries and remove this temporary workflow
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git rm -q .github/workflows/restore-binary-assets.yml
+          git add public/favicon.ico public/og-image.png public/fonts public/images
+          git commit -m "Add production binary assets (images, fonts, favicon, og-image), byte-verified against cvgulfpro.com"
+          git push origin HEAD:main
