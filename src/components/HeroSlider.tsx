@@ -81,7 +81,7 @@ export function HeroSlider({ intervalMs = 5000 }: { intervalMs?: number }) {
       })}
 
       {/* Dark luxury contrast overlay */}
-      <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/75 via-navy-950/70 to-black/85" />
+      <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/45 via-navy-950/40 to-black/65" />
 
       {/* Subtle landmark caption + controls */}
       <div className="pointer-events-none absolute inset-x-0 bottom-4 z-20 mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 sm:bottom-5 sm:px-6">
