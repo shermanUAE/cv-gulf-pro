@@ -5,6 +5,7 @@ import { Button } from "./ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./ui/dropdown-menu";
 import { useLocale, type Locale } from "../lib/i18n";
 import { legalDisclaimer } from "../lib/uae-guide";
+import { useFeatureFlags } from "../lib/feature-flags";
 import { useAuth } from "../lib/session";
 
 const primaryLinks = [
@@ -30,6 +31,7 @@ export function SiteHeader({ children }: { children?: ReactNode }) {
   const [open, setOpen] = useState(false);
   const { locale, setLocale } = useLocale();
   const auth = useAuth();
+  const flags = useFeatureFlags();
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const toolActive = toolLinks.some((item) => pathname === item.to);
@@ -68,6 +70,11 @@ export function SiteHeader({ children }: { children?: ReactNode }) {
               Dashboard
             </NavLink>
           )}
+          {flags.platinumWaitlist && (
+            <NavLink to="/platinum" className={({ isActive }) => `py-2 transition-colors duration-200 hover:text-gold-700 ${isActive ? "font-semibold text-navy-900" : ""}`}>
+              Platinum (Coming Soon)
+            </NavLink>
+          )}
           {primaryLinks.map((item) => (
             <NavLink
               key={item.to}
@@ -90,7 +97,12 @@ export function SiteHeader({ children }: { children?: ReactNode }) {
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-              {toolLinks.map((item) => (
+              {flags.overstayGuide && (
+              <DropdownMenuItem onSelect={() => navigate("/uae-overstay-fines")}>
+                Overstay &amp; Fines
+              </DropdownMenuItem>
+            )}
+            {toolLinks.map((item) => (
                 <DropdownMenuItem key={item.to} onSelect={() => navigate(item.to)}>
                   {item.label}
                 </DropdownMenuItem>
@@ -146,6 +158,7 @@ export function SiteHeader({ children }: { children?: ReactNode }) {
 
 export function SiteFooter() {
   const { pathname } = useLocation();
+  const flags = useFeatureFlags();
   const showDisclaimer = pathname !== "/uae-guide" && pathname !== "/salary-guide" && pathname !== "/insights";
   return (
     <footer className="border-t border-navy-900/10 bg-sand-50 py-12 text-navy-900">
@@ -182,6 +195,9 @@ export function SiteFooter() {
             <li><Link to="/applications" className="hover:text-navy-900">My Applications</Link></li>
             <li><Link to="/faq" className="hover:text-navy-900">FAQ</Link></li>
             <li><Link to="/support" className="hover:text-navy-900">Support</Link></li>
+            {flags.overstayGuide && <li><Link to="/uae-overstay-fines" className="hover:text-navy-900">Overstay &amp; Fines</Link></li>}
+            {flags.platinumWaitlist && <li><Link to="/platinum" className="hover:text-navy-900">Platinum (Coming Soon)</Link></li>}
+            <li><Link to="/terms" className="hover:text-navy-900">Terms &amp; Fair Use</Link></li>
             <li><a href="mailto:support@cvgulfpro.com" className="hover:text-navy-900">support@cvgulfpro.com</a></li>
           </ul>
         </div>

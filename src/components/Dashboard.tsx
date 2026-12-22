@@ -1,3 +1,4 @@
+import { UsageMeter } from "./UsageMeter";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
@@ -91,6 +92,7 @@ function MemberStudio() {
       <SiteHeader />
       <PhotoBanner image="/images/dubai-marina-twilight.jpg" title="Your studio" lede="Saved CVs, a 60–90 second introduction, and lifetime access, in one place." />
       <div className="mx-auto grid max-w-6xl gap-8 px-6 py-10">
+        <UsageMeter />
         <section className="rounded-2xl bg-navy-950 p-6 text-sand-50">
           <div className="grid gap-6 md:grid-cols-2">
             <div><div className="text-[10px] tracking-widest text-gold-500 uppercase">Account</div><div className="mt-2 font-semibold break-all">{email}</div></div>

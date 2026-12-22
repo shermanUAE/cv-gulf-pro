@@ -16,6 +16,12 @@ import { Support } from "./components/Support";
 import { Toolkit } from "./components/Toolkit";
 import { UaeGuide } from "./components/UaeGuide";
 import { LocaleProvider, useLocale } from "./lib/i18n";
+import { AdminDashboard } from "./components/AdminDashboard";
+import { OverstayGuide } from "./components/OverstayGuide";
+import { Platinum } from "./components/Platinum";
+import { Terms } from "./components/Terms";
+import { TermsBanner } from "./components/TermsBanner";
+import { FeatureFlagsProvider } from "./lib/feature-flags";
 import { AuthProvider } from "./lib/session";
 
 function ScrollToTop() {
@@ -34,9 +40,11 @@ function ToastHost() {
 export function App() {
   return (
     <LocaleProvider>
+      <FeatureFlagsProvider>
       <AuthProvider>
       <BrowserRouter>
         <ScrollToTop />
+        <TermsBanner />
         <Routes>
           <Route path="/" element={<Landing />} />
           <Route path="/builder" element={<Builder />} />
@@ -55,10 +63,15 @@ export function App() {
           <Route path="/auth" element={<AuthPage />} />
           <Route path="/login" element={<AuthPage />} />
           <Route path="/signup" element={<AuthPage />} />
+          <Route path="/uae-overstay-fines" element={<OverstayGuide />} />
+          <Route path="/platinum" element={<Platinum />} />
+          <Route path="/terms" element={<Terms />} />
+          <Route path="/admin" element={<AdminDashboard />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </BrowserRouter>
       </AuthProvider>
+      </FeatureFlagsProvider>
       <ToastHost />
     </LocaleProvider>
   );

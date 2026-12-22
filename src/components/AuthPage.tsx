@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { PhotoBanner, SiteFooter, SiteHeader } from "./SiteHeader";
+import { TERMS_VERSION } from "../lib/plan-config";
 import { useAuth } from "../lib/session";
 
 const input = "w-full rounded-lg border border-navy-900/10 bg-white px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-gold-600";
@@ -15,6 +16,7 @@ export function AuthPage() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [termsAccepted, setTermsAccepted] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -23,7 +25,16 @@ export function AuthPage() {
     setBusy(true);
     setError(null);
     try {
-      if (tab === "signup") await auth.signup({ name, email, password });
+      if (tab === "signup") {
+        if (!termsAccepted) throw new Error("Please accept the Terms & Fair-Use Policy to create an account.");
+        await auth.signup({ name, email, password });
+        await fetch("/api/usage/terms-accept", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ termsVersion: TERMS_VERSION }),
+        }).catch(() => undefined);
+      }
       else await auth.login({ email, password });
       navigate(next);
     } catch (caught) {
@@ -55,6 +66,12 @@ export function AuthPage() {
             <label className="block text-sm"><span className="text-[10px] font-bold tracking-wider uppercase">Email</span><input type="email" className={`${input} mt-1`} value={email} onChange={(event) => setEmail(event.target.value)} required /></label>
             <label className="block text-sm"><span className="text-[10px] font-bold tracking-wider uppercase">Password</span><input type="password" minLength={tab === "signup" ? 8 : 1} className={`${input} mt-1`} value={password} onChange={(event) => setPassword(event.target.value)} required /></label>
           </div>
+          {tab === "signup" && (
+            <label className="mt-4 flex cursor-pointer items-start gap-2 text-xs text-navy-900/75">
+              <input type="checkbox" checked={termsAccepted} onChange={(e) => setTermsAccepted(e.target.checked)} className="mt-0.5 accent-navy-900" required />
+              <span>I agree to the <Link to="/terms" className="font-semibold text-gold-700 underline">Terms &amp; Fair-Use Policy</Link> ({TERMS_VERSION}).</span>
+            </label>
+          )}
           {error && <p className="mt-4 text-sm text-red-800">{error}</p>}
           <button type="submit" disabled={busy} className="mt-6 w-full rounded-xl bg-navy-900 py-3 text-sm font-semibold text-sand-50 disabled:opacity-60">{busy ? "Please wait…" : tab === "signup" ? "Create account" : "Log in"}</button>
           <p className="mt-4 text-center text-xs text-navy-900/50">Need help with a payment? <Link to="/support" className="font-semibold text-gold-700">Contact support</Link></p>

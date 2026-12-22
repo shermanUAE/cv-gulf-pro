@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import { HeroSlider } from "./HeroSlider";
 import { Parallax } from "./Parallax";
 import { SiteFooter, SiteHeader } from "./SiteHeader";
 
@@ -13,10 +14,7 @@ export function Landing() {
     <div className="min-h-screen bg-sand-50 text-navy-900">
       <SiteHeader />
       <section className="relative min-h-[560px] w-full overflow-hidden bg-hero-background md:min-h-[640px]">
-        <Parallax speed={0.5} className="pointer-events-none absolute inset-x-0 -top-16 h-[130%]">
-          <img src="/images/dubai-hero-skyline.jpg" alt="" className="h-full w-full object-cover" />
-        </Parallax>
-        <div className="absolute inset-0 bg-gradient-to-b from-black/80 via-navy-950/75 to-black/85" />
+        <HeroSlider />
         <div className="relative flex min-h-[560px] flex-col items-center justify-center px-6 py-16 text-center md:min-h-[640px]">
           <div className="mb-6 inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1 text-[13px] font-medium text-sand-50 ring-1 ring-white/20">
             <span className="size-2 rounded-full bg-gold-600" />

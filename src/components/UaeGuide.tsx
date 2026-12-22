@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { useFeatureFlags } from "../lib/feature-flags";
 import { toast } from "sonner";
 import { SiteFooter, SiteHeader, PhotoBanner } from "./SiteHeader";
 import { deliverFile } from "../lib/export/download";
@@ -19,10 +21,30 @@ const tabs = [
 
 export function UaeGuide() {
   const [busy, setBusy] = useState(false);
+  const flags = useFeatureFlags();
+  const navigate = useNavigate();
 
   async function download() {
     setBusy(true);
     try {
+      if (flags.usageLimits) {
+        const gate = await fetch("/api/usage/record", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ resource: "guide_download" }),
+        });
+        if (gate.status === 401) {
+          toast.error("Please create a free account to claim your 1 free UAE Relocation Guide download.");
+          navigate("/signup");
+          return;
+        }
+        if (!gate.ok) {
+          const payload = await gate.json().catch(() => ({}));
+          toast.error(payload.message || "Guide download limit reached.");
+          return;
+        }
+      }
       const blob = await import("../lib/export/uae-guide-pdf").then(({ generateGuidePdf }) => generateGuidePdf());
       await deliverFile(blob, "CV-Gulf-Pro-UAE-Visa-Relocation-Guide-2026.pdf");
       toast.success("Your guide is downloading.");
