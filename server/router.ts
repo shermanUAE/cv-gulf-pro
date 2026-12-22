@@ -9,6 +9,50 @@ import {
 } from "./cv-routes.js";
 import { json } from "./http.js";
 import { platformStatus } from "./status.js";
+import { handleProviderFundingError, recordAiCost } from "./ai-metering.js";
+import { guard, type GuardOptions } from "./guard.js";
+import { recordSuccessfulUsage } from "./usage.js";
+
+async function withAiGuard(
+  request: Request,
+  handler: (req: Request) => Promise<Response>,
+  options: GuardOptions,
+  endpoint: string,
+  costUnits = 1,
+): Promise<Response> {
+  let decision;
+  try {
+    decision = await guard(request, options);
+  } catch (err) {
+    console.error("[guard] fallback to existing behaviour:", err instanceof Error ? err.message : "unknown");
+    return handler(request);
+  }
+  if (!decision.allowed) return decision.response;
+  try {
+    const res = await handler(request);
+    if (res.ok && decision.flagActive && decision.user) {
+      await recordAiCost({ userId: decision.user.id, endpoint, costUnits, isPaidMember: decision.user.unlocked });
+      if (options.resource || options.aiBucket) {
+        await recordSuccessfulUsage({
+          userId: decision.user.id,
+          email: decision.user.email,
+          resource: options.resource ?? "cv",
+          aiBucket: options.aiBucket,
+          usedCredit: decision.willUseCredit,
+          costUnits,
+        });
+      }
+    }
+    return res;
+  } catch (err) {
+    const tripped = await handleProviderFundingError(err, endpoint);
+    if (tripped) {
+      return json({ error: "Our AI service is temporarily busy. Please try again shortly.", code: "provider_unavailable" }, 503);
+    }
+    throw err;
+  }
+}
+
 
 const routes: Record<string, (request: Request) => Promise<Response>> = {
   "/api/cv/draft": draftRoute,
@@ -32,9 +76,73 @@ export async function route(request: Request) {
     const { parseRoute } = await import("./parse-route.js");
     return parseRoute(request);
   }
+  if (pathname === "/api/flags") {
+    const { flagsRoute } = await import("./feature-flags.js");
+    return flagsRoute(request);
+  }
+  if (pathname === "/api/plan-config") {
+    const { planConfigRoute } = await import("./plan-config.js");
+    return planConfigRoute(request);
+  }
+  if (pathname === "/api/usage/me") {
+    const { usageMeRoute } = await import("./usage.js");
+    return usageMeRoute(request);
+  }
+  if (pathname === "/api/usage/record") {
+    const { usageRecordRoute } = await import("./usage.js");
+    return usageRecordRoute(request);
+  }
+  if (pathname === "/api/usage/terms-accept") {
+    const { termsAcceptRoute } = await import("./usage.js");
+    return termsAcceptRoute(request);
+  }
+  if (pathname === "/api/usage/visitor-free") {
+    const { visitorFreeRoute } = await import("./usage.js");
+    return visitorFreeRoute(request);
+  }
+  if (pathname === "/api/payments/addon/initiate") {
+    const { addonInitiateRoute } = await import("./usage.js");
+    return addonInitiateRoute(request);
+  }
+  if (pathname === "/api/payments/addon/webhook") {
+    const { addonWebhookRoute } = await import("./usage.js");
+    return addonWebhookRoute(request);
+  }
+  if (pathname === "/api/mock-interview/recording") {
+    const { mockInterviewRecordingRoute } = await import("./usage.js");
+    return mockInterviewRecordingRoute(request);
+  }
+  if (pathname === "/api/guide-facts") {
+    const { guideFactsRoute } = await import("./guide-facts.js");
+    return guideFactsRoute(request);
+  }
+  if (pathname === "/api/guide-facts/ask") {
+    const { guideFactsAskRoute } = await import("./guide-facts.js");
+    return guideFactsAskRoute(request);
+  }
+  if (pathname === "/api/platinum/waitlist") {
+    const { platinumWaitlistRoute } = await import("./platinum.js");
+    return platinumWaitlistRoute(request);
+  }
+  if (pathname === "/api/platinum/confirm") {
+    const { platinumConfirmRoute } = await import("./platinum.js");
+    return platinumConfirmRoute(request);
+  }
+  if (pathname.startsWith("/api/admin/")) {
+    const { adminRoute } = await import("./admin.js");
+    return adminRoute(request, pathname.slice("/api/admin".length));
+  }
+  if (pathname === "/api/cron/verify-guide-facts") {
+    const { verifyGuideFactsCronRoute } = await import("./guide-facts.js");
+    return verifyGuideFactsCronRoute(request);
+  }
+  if (pathname === "/api/cron/cleanup-recordings") {
+    const { cleanupRecordingsCronRoute } = await import("./usage.js");
+    return cleanupRecordingsCronRoute(request);
+  }
   if (pathname === "/api/cv/cover-letter") {
     const { coverLetterRoute } = await import("./cover-letter.js");
-    return coverLetterRoute(request);
+    return withAiGuard(request, coverLetterRoute, { requireAuth: true, resource: "cover_letter", aiBucket: "cv_cover", checkAiBreaker: true, rateLimit: { purpose: "ai_minute", limit: 10, windowSeconds: 60, failClosed: true } }, pathname);
   }
   if (pathname === "/api/cv/resignation") {
     const { resignationRoute } = await import("./resignation.js");
@@ -46,7 +154,7 @@ export async function route(request: Request) {
   }
   if (pathname === "/api/mock-interview") {
     const { mockInterviewRoute } = await import("./mock-interview.js");
-    return mockInterviewRoute(request);
+    return withAiGuard(request, mockInterviewRoute, { requireAuth: true, resource: "mock_interview", aiBucket: "cv_cover", checkAiBreaker: true, rateLimit: { purpose: "ai_minute", limit: 10, windowSeconds: 60, failClosed: true } }, pathname, 2);
   }
   if (pathname === "/api/networking-events") {
     const { networkingEventsRoute } = await import("./networking-events.js");
@@ -103,5 +211,6 @@ export async function route(request: Request) {
   }
   const handler = routes[pathname];
   if (!handler) return json({ error: "Not found", code: "not_found" }, 404);
-  return handler(request);
+  const aiBucket = pathname === "/api/cv/insights" ? "insights" : "cv_cover";
+  return withAiGuard(request, handler, { requireAuth: true, resource: "cv", aiBucket, checkAiBreaker: true, rateLimit: { purpose: "ai_minute", limit: 10, windowSeconds: 60, failClosed: true } }, pathname);
 }
