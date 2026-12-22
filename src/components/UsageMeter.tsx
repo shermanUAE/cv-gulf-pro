@@ -15,6 +15,7 @@ interface UsagePayload {
     includedMockInterviews: number;
     guideDownloadLimit: number;
     creditPack25PriceAed: number;
+    creditPack25PriceUsd: number;
     creditPack25Credits: number;
   };
 }
@@ -83,7 +84,7 @@ export function UsageMeter() {
           onClick={requestCreditPack}
           className="rounded-xl bg-navy-900 px-4 py-2 text-xs font-semibold text-sand-50 hover:bg-navy-900/90"
         >
-          Add {data.limits.creditPack25Credits} credits ({data.limits.creditPack25PriceAed} AED)
+          Add {data.limits.creditPack25Credits} credits (USD {data.limits.creditPack25PriceUsd.toFixed(2)})
         </button>
       </div>
 

@@ -139,6 +139,8 @@ export async function adminRoute(request: Request, subpath: string): Promise<Res
         visitorFreeGuideDownloads: z.number().int().nonnegative().optional(),
         paidGuideDownloads: z.number().int().nonnegative().optional(),
         creditPack25PriceAed: z.number().positive().optional(),
+        creditPack25PriceUsd: z.number().positive().optional(),
+        extraMockInterviewUsd: z.number().positive().optional(),
         creditPack25Credits: z.number().int().positive().optional(),
         aiReservePct: z.number().min(0).max(100).optional(),
         avgAiCostAlertAed: z.number().positive().optional(),

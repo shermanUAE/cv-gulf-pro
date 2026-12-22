@@ -3,6 +3,7 @@ export const TERMS_VERSION = "2026-12-23.v1";
 export interface PlanConfig {
   memberPriceAed: number;
   extraMockInterviewAed: number;
+  extraMockInterviewUsd: number;
   platinumPriceAed: number;
   cvLifetimeCap: number;
   coverLetterLifetimeCap: number;
@@ -13,6 +14,8 @@ export interface PlanConfig {
   visitorFreeGuideDownloads: number;
   paidGuideDownloads: number;
   creditPack25PriceAed: number;
+  creditPack25PriceUsd: number;
+  aedPerUsd: number;
   creditPack25Credits: number;
   aiReservePct: number;
   avgAiCostAlertAed: number;
@@ -21,6 +24,7 @@ export interface PlanConfig {
 export const DEFAULT_PLAN_CONFIG: Readonly<PlanConfig> = {
   memberPriceAed: 49,
   extraMockInterviewAed: 9,
+  extraMockInterviewUsd: 2.45,
   platinumPriceAed: 790,
   cvLifetimeCap: 100,
   coverLetterLifetimeCap: 100,
@@ -31,6 +35,8 @@ export const DEFAULT_PLAN_CONFIG: Readonly<PlanConfig> = {
   visitorFreeGuideDownloads: 1,
   paidGuideDownloads: 10,
   creditPack25PriceAed: 29,
+  creditPack25PriceUsd: 7.9,
+  aedPerUsd: 3.6725,
   creditPack25Credits: 25,
   aiReservePct: 30,
   avgAiCostAlertAed: 15,

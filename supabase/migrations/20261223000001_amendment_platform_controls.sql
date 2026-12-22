@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS public.plan_config (
 INSERT INTO public.plan_config (key, value_num, value_text, description) VALUES
   ('member_price_aed', 49, NULL, 'Once-off Member Lifetime Access price in AED'),
   ('extra_mock_interview_aed', 9, NULL, 'Extra mock interview price in AED'),
+  ('extra_mock_interview_usd', 2.45, NULL, 'Extra mock interview price in USD sent to PayNow (9 AED at 3.6725 AED/USD)'),
   ('platinum_price_aed', 790, NULL, 'Platinum VIP founding cohort price in AED (Coming Soon)'),
   ('cv_lifetime_cap', 100, NULL, 'Maximum CVs created/downloaded per member'),
   ('cover_letter_lifetime_cap', 100, NULL, 'Maximum cover letters generated per member'),
@@ -27,6 +28,8 @@ INSERT INTO public.plan_config (key, value_num, value_text, description) VALUES
   ('visitor_free_guide_downloads', 1, NULL, 'Free UAE Guide downloads per anonymous visitor (must sign up to download)'),
   ('paid_guide_downloads', 10, NULL, 'Free UAE Guide downloads included for paid members'),
   ('credit_pack_25_price_aed', 29, NULL, '25 extra CV/cover letter generations credit pack price in AED'),
+  ('credit_pack_25_price_usd', 7.90, NULL, 'Credit pack launch price in USD sent to PayNow (29 AED at 3.6725 AED/USD)'),
+  ('aed_per_usd', 3.6725, NULL, 'AED/USD peg used for USD conversion'),
   ('credit_pack_25_credits', 25, NULL, 'Credits included in credit_pack_25'),
   ('ai_reserve_pct', 30, NULL, 'Percentage of credit pack sales reserved for AI provider cost'),
   ('avg_ai_cost_alert_aed', 15, NULL, 'Admin alert threshold for average AI cost per paid member in AED')

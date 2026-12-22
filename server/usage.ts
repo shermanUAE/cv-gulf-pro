@@ -6,6 +6,7 @@ import { getFeatureFlags } from "./feature-flags.js";
 import { json } from "./http.js";
 import { getPlanConfig } from "./plan-config.js";
 import { recordCreditPackSale } from "./ai-metering.js";
+import { computePaynowHash } from "./payments-paynow.js";
 import {
   checkAndSetPersistentSignals,
   claimWebhookIdempotency,
@@ -60,6 +61,8 @@ interface PendingAddonOrder {
   email: string;
   addonType: "extra_mock_interview" | "credit_pack_25";
   amountAed: number;
+  amountUsd?: number;
+  currency?: "USD";
   status: "pending" | "paid" | "failed";
   createdAt: number;
 }
@@ -216,7 +219,7 @@ export async function checkResourceEntitlement(input: {
       return {
         allowed: false,
         code: "cv_cap_reached",
-        message: `You have reached the fair-use limit of ${cap} CVs. You can add a ${config.creditPack25Credits}-generation credit pack (${config.creditPack25PriceAed} AED) or contact support@cvgulfpro.com.`,
+        message: `You have reached the fair-use limit of ${cap} CVs. You can add a ${config.creditPack25Credits}-generation credit pack (USD ${config.creditPack25PriceUsd.toFixed(2)}) or contact support@cvgulfpro.com.`,
       };
     }
   }
@@ -228,7 +231,7 @@ export async function checkResourceEntitlement(input: {
       return {
         allowed: false,
         code: "cover_letter_cap_reached",
-        message: `You have reached the fair-use limit of ${cap} cover letters. You can add a ${config.creditPack25Credits}-generation credit pack (${config.creditPack25PriceAed} AED) or contact support@cvgulfpro.com.`,
+        message: `You have reached the fair-use limit of ${cap} cover letters. You can add a ${config.creditPack25Credits}-generation credit pack (USD ${config.creditPack25PriceUsd.toFixed(2)}) or contact support@cvgulfpro.com.`,
       };
     }
   }
@@ -239,7 +242,7 @@ export async function checkResourceEntitlement(input: {
       return {
         allowed: false,
         code: "mock_interview_payment_required",
-        message: `Your included mock interview has been used. Unlock an extra mock interview for ${config.extraMockInterviewAed} AED before starting.`,
+        message: `Your included mock interview has been used. Unlock an extra mock interview for USD ${config.extraMockInterviewUsd.toFixed(2)} before starting.`,
       };
     }
   }
@@ -353,6 +356,8 @@ export async function usageMeRoute(request: Request): Promise<Response> {
       includedMockInterviews: config.includedMockInterviews + record.extraMockInterviewsUnlocked,
       guideDownloadLimit: user.unlocked ? config.paidGuideDownloads : config.visitorFreeGuideDownloads,
       creditPack25PriceAed: config.creditPack25PriceAed,
+      creditPack25PriceUsd: config.creditPack25PriceUsd,
+      extraMockInterviewUsd: config.extraMockInterviewUsd,
       creditPack25Credits: config.creditPack25Credits,
       extraMockInterviewAed: config.extraMockInterviewAed,
     },
@@ -528,7 +533,7 @@ export async function visitorFreeRoute(request: Request): Promise<Response> {
   );
 }
 
-/** Route: POST /api/payments/addon/initiate & /api/payments/addon/webhook (9 AED mock interview & 29 AED credit pack) */
+/** Route: POST /api/payments/addon/initiate & /api/payments/addon/webhook (extra mock interview & 25-generation credit pack, charged in USD by PayNow) */
 const AddonInitiateSchema = z
   .object({
     addonType: z.enum(["extra_mock_interview", "credit_pack_25"]),
@@ -562,6 +567,12 @@ export async function addonInitiateRoute(request: Request): Promise<Response> {
     parsed.data.addonType === "extra_mock_interview"
       ? config.extraMockInterviewAed
       : config.creditPack25PriceAed;
+  // PayNow merchant account settles in USD: charge the USD price.
+  const amountUsd =
+    parsed.data.addonType === "extra_mock_interview"
+      ? config.extraMockInterviewUsd
+      : config.creditPack25PriceUsd;
+  const paynowAmount = amountUsd.toFixed(2);
   const reference = `CVGP-ADDON-${Date.now()}-${randomBytes(4).toString("hex").toUpperCase()}`;
 
   const order: PendingAddonOrder = {
@@ -570,24 +581,72 @@ export async function addonInitiateRoute(request: Request): Promise<Response> {
     email: user.email,
     addonType: parsed.data.addonType,
     amountAed,
+    amountUsd,
+    currency: "USD",
     status: "pending",
     createdAt: Date.now(),
   };
   addonOrders.set(reference, order);
   await redisSetJson(`addon_order:${reference}`, order, 60 * 60 * 24 * 7).catch(() => undefined);
 
-  const configured = Boolean(process.env.PAYNOW_INTEGRATION_ID?.trim() && process.env.PAYNOW_INTEGRATION_KEY?.trim());
-  return json({
+  const integrationId = process.env.PAYNOW_INTEGRATION_ID?.trim();
+  const integrationKey = process.env.PAYNOW_INTEGRATION_KEY?.trim();
+  const configured = Boolean(integrationId && integrationKey);
+  const base = {
     ok: true,
     reference,
     addonType: order.addonType,
+    amount: paynowAmount,
+    amountUsd,
     amountAed,
-    currency: "AED",
+    currency: "USD" as const,
     paymentProviderConfigured: configured,
-    message: configured
-      ? "Order created. Complete payment to unlock automatically via webhook."
-      : "Order created. Payment checkout activates once PayNow credentials are configured in Vercel.",
-  });
+  };
+  if (!configured || !integrationId || !integrationKey) {
+    return json({
+      ...base,
+      redirectUrl: null,
+      message: "Order created. Payment checkout activates once PayNow credentials are configured in Vercel.",
+    });
+  }
+
+  const origin = new URL(request.url).origin;
+  void origin;
+  const fields: Record<string, string> = {
+    id: integrationId,
+    reference,
+    amount: paynowAmount,
+    additionalinfo:
+      order.addonType === "extra_mock_interview"
+        ? "CV Gulf Pro - Extra Mock Interview (" + paynowAmount + " USD)"
+        : "CV Gulf Pro - " + String(config.creditPack25Credits) + " Generation Credit Pack (" + paynowAmount + " USD)",
+    returnurl: process.env.PAYNOW_RETURN_URL?.trim() || "https://www.cvgulfpro.com/dashboard?payment=return",
+    resulturl: "https://www.cvgulfpro.com/api/payments/addon/webhook",
+    authemail: user.email,
+    status: "Message",
+  };
+  fields.hash = computePaynowHash(fields, integrationKey);
+  const endpoint = process.env.PAYNOW_INITIATE_URL?.trim() || "https://www.paynow.co.zw/interface/initiatetransaction";
+  try {
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams(fields).toString(),
+      signal: AbortSignal.timeout(15_000),
+    });
+    const parsedResponse = Object.fromEntries(new URLSearchParams(await response.text()).entries());
+    if (parsedResponse.status?.toLowerCase() !== "ok" || !parsedResponse.browserurl) {
+      return json({ ...base, ok: false, redirectUrl: null, error: "Could not start PayNow checkout. Please try again or contact support@cvgulfpro.com." }, 502);
+    }
+    return json({
+      ...base,
+      redirectUrl: parsedResponse.browserurl,
+      pollUrl: parsedResponse.pollurl || null,
+      message: "Complete payment on PayNow to unlock automatically via webhook.",
+    });
+  } catch {
+    return json({ ...base, ok: false, redirectUrl: null, error: "Could not reach PayNow right now. Please try again shortly." }, 502);
+  }
 }
 
 const AddonWebhookSchema = z.object({
@@ -646,7 +705,7 @@ export async function addonWebhookRoute(request: Request): Promise<Response> {
       await unlockExtraMockInterview(order.userId, order.email);
     } else if (order.addonType === "credit_pack_25") {
       await grantCreditsToUser(order.userId, config.creditPack25Credits, order.email);
-      recordCreditPackSale(order.amountAed);
+      recordCreditPackSale(order.amountUsd ? Number((order.amountUsd * config.aedPerUsd).toFixed(2)) : order.amountAed);
     }
     logUsageEvent({ userId: order.userId, resource: order.addonType, action: `webhook_paid:${order.reference}` });
     return json({ ok: true, unlocked: order.addonType });

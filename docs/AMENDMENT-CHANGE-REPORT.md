@@ -75,3 +75,12 @@ Exact diff counts (`git diff --numstat`):
 ## 5. Legal Review Notice (Required Before Launch)
 
 > **IMPORTANT:** The Governing Law, Dispute Resolution, and Fair-Use wording on `/terms` (`src/components/Terms.tsx`) is a structured operational draft and **must be reviewed and approved by a UAE-qualified lawyer before commercial launch**. Do not treat it as final legal advice.
+
+
+---
+
+## 6. Production Launch Adjustments (approved by Sherman, 2026-12-23)
+
+- **PayNow is in USD.** The launch credit pack (25 extra generations) is priced at **USD 7.90** (29 AED at the 3.6725 AED/USD peg). Extra mock interviews are **USD 2.45** (9 AED). New plan_config keys: credit_pack_25_price_usd, extra_mock_interview_usd, aed_per_usd (additive migration 20261223000002_plan_config_usd_prices.sql + _down.sql). POST /api/payments/addon/initiate now returns currency "USD" and, when PayNow credentials are configured, initiates the PayNow transaction with the USD amount using the existing SHA-512 hash helper. The existing 49 AED membership checkout (server/payments-paynow.ts) was not changed.
+- **Hero slider:** auto-advance slowed from 5s to 8.5s; 1200ms crossfade; images object-cover object-center full-bleed; zoom removed; navy-tinted gradient overlay replaced with an even neutral bg-black/52 scrim so no navy band appears at the bottom of the hero.
+- Platinum VIP remains Coming Soon with "planned" wording (no confirmed partners).

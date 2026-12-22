@@ -21,7 +21,7 @@ export const HERO_SLIDES: HeroSlide[] = [
   { src: "/images/hero-slider/10-abu-dhabi-skyline.jpg", alt: "Aerial view of the Abu Dhabi Corniche and city skyline", landmark: "Abu Dhabi Skyline", emirate: "Abu Dhabi" },
 ];
 
-export function HeroSlider({ intervalMs = 5000 }: { intervalMs?: number }) {
+export function HeroSlider({ intervalMs = 8500 }: { intervalMs?: number }) {
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(false);
@@ -73,15 +73,15 @@ export function HeroSlider({ intervalMs = 5000 }: { intervalMs?: number }) {
             loading={shouldEagerLoad ? "eager" : "lazy"}
             decoding="async"
             aria-hidden={!isActive}
-            className={`pointer-events-none absolute inset-0 h-full w-full object-cover transition-all duration-1000 ease-in-out ${
-              isActive ? "scale-100 opacity-100" : "scale-105 opacity-0"
+            className={`pointer-events-none absolute inset-0 h-full w-full object-cover object-center transition-opacity duration-[1200ms] ease-in-out ${
+              isActive ? "opacity-100" : "opacity-0"
             }`}
           />
         );
       })}
 
-      {/* Dark luxury contrast overlay */}
-      <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/45 via-navy-950/40 to-black/65" />
+      {/* Even neutral dark scrim so the white hero text pops; no navy tint or bottom fade */}
+      <div className="pointer-events-none absolute inset-0 bg-black/52" />
 
       {/* Subtle landmark caption + controls */}
       <div className="pointer-events-none absolute inset-x-0 bottom-4 z-20 mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 sm:bottom-5 sm:px-6">

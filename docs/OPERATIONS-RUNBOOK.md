@@ -13,7 +13,7 @@ In **Vercel → Project Settings → Environment Variables**, toggle any flag be
 - `FF_BOT_PROTECTION` — enables Cloudflare Turnstile verification on protected endpoints
 
 ## 3. Changing a Price or Cap Without Deployment
-- **Admin API:** `POST /api/admin/plan-config` with any subset of `plan_config` fields (e.g., `{"cvLifetimeCap": 75, "creditPack25PriceAed": 29}`).
+- **Admin API:** `POST /api/admin/plan-config` with any subset of `plan_config` fields (e.g., `{"cvLifetimeCap": 75, "creditPack25PriceUsd": 7.9}`).
 - **Database:** Update the corresponding row in `public.plan_config` in Supabase.
 - **Cost Review Rule:** When `avgAiCostPerPaidMemberAed` in `/admin` exceeds `15 AED` after 100 paid members, lower `cvLifetimeCap` / `coverLetterLifetimeCap` or `dailyAiCvCoverLimit` via `plan_config`.
 

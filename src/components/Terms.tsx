@@ -30,7 +30,7 @@ export function Terms() {
             </div>
             <div className="rounded-xl bg-sand-50 p-4 text-xs">
               <p className="font-semibold text-navy-900">Add-ons &amp; Visitors</p>
-              <p className="mt-1 text-navy-900/75">Extra mock interviews are {c.extraMockInterviewAed} AED each; credit packs ({c.creditPack25Credits} generations for {c.creditPack25PriceAed} AED) extend caps. Visitors get {c.visitorFreeCoverLetters} free cover letter and {c.visitorFreeGuideDownloads} free UAE Guide download (account signup required to download).</p>
+              <p className="mt-1 text-navy-900/75">Extra mock interviews are USD {c.extraMockInterviewUsd.toFixed(2)} each; credit packs ({c.creditPack25Credits} generations for USD {c.creditPack25PriceUsd.toFixed(2)}) extend caps. Visitors get {c.visitorFreeCoverLetters} free cover letter and {c.visitorFreeGuideDownloads} free UAE Guide download (account signup required to download).</p>
             </div>
             <div className="rounded-xl bg-sand-50 p-4 text-xs">
               <p className="font-semibold text-navy-900">Lifetime &amp; Support</p>
@@ -44,7 +44,7 @@ export function Terms() {
           <div>
             <h3 className="font-display text-lg font-medium text-navy-900">1. Fair Use &amp; Processing Caps</h3>
             <p className="mt-1">
-              Each Member account includes up to {c.cvLifetimeCap} CVs created/downloaded, {c.coverLetterLifetimeCap} cover letters generated, {c.paidGuideDownloads} UAE Relocation Guide PDF downloads, {c.dailyAiCvCoverLimit} CV/cover letter AI generations per day and {c.dailyAiInsightsLimit} industry insights requests per day (resetting at 00:00 UAE time, UTC+4), and {c.includedMockInterviews} included mock interview with stored recording and scorecard. Additional mock interviews cost {c.extraMockInterviewAed} AED each, paid before the session starts. Members who reach a CV or cover letter cap may purchase optional credit packs ({c.creditPack25Credits} generations for {c.creditPack25PriceAed} AED). Failed generations never consume quota. We reserve the right to adjust fair-use caps with reasonable prior notice.
+              Each Member account includes up to {c.cvLifetimeCap} CVs created/downloaded, {c.coverLetterLifetimeCap} cover letters generated, {c.paidGuideDownloads} UAE Relocation Guide PDF downloads, {c.dailyAiCvCoverLimit} CV/cover letter AI generations per day and {c.dailyAiInsightsLimit} industry insights requests per day (resetting at 00:00 UAE time, UTC+4), and {c.includedMockInterviews} included mock interview with stored recording and scorecard. Additional mock interviews cost USD {c.extraMockInterviewUsd.toFixed(2)} each, paid before the session starts. Members who reach a CV or cover letter cap may purchase optional credit packs ({c.creditPack25Credits} generations for USD {c.creditPack25PriceUsd.toFixed(2)}). Add-on payments are charged in USD through PayNow. Failed generations never consume quota. We reserve the right to adjust fair-use caps with reasonable prior notice.
             </p>
           </div>
 
