@@ -67,7 +67,7 @@ export function UaeGuide() {
         </nav>
         <button type="button" className="rounded-xl bg-gold-600 px-5 py-3 text-sm font-semibold text-navy-950 disabled:opacity-60" disabled={busy} onClick={() => void download()}>{busy ? "Preparing the PDF…" : "Download Complete UAE Visa & Relocation Guide (PDF)"}</button>
       </div>
-      <div className="mx-auto grid max-w-6xl gap-12 px-6 pb-20">
+      <div className="mx-auto grid max-w-6xl grid-cols-1 gap-12 px-6 pb-20">
         <section id="visas" className="scroll-mt-28">
           <h2 className="font-display text-4xl">Visa pathways and estimated costs</h2>
           <p className="max-w-3xl text-navy-900/70">Every fee below is labeled estimated. Authorities revise schedules, and a typing centre adds its own charge.</p>
@@ -90,7 +90,7 @@ export function UaeGuide() {
         <section id="emirates" className="scroll-mt-28">
           <h2 className="font-display text-4xl">All seven emirates</h2>
           <p className="text-sm text-navy-900/70">{rentDisclaimer}</p>
-          <div className="mt-6 grid gap-6">
+          <div className="mt-6 grid grid-cols-1 gap-6">
             {emiratesGuide.map((emirate) => (
               <article key={emirate.name} className="rounded-2xl bg-white p-6 ring-1 ring-black/5">
                 <h3 className="font-display mt-0 text-3xl">{emirate.name}</h3>

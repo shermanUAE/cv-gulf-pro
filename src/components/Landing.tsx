@@ -13,9 +13,9 @@ export function Landing() {
   return (
     <div className="min-h-screen bg-sand-50 text-navy-900">
       <SiteHeader />
-      <section className="relative min-h-[560px] w-full overflow-hidden bg-hero-background md:min-h-[640px]">
+      <section className="relative flex min-h-[560px] min-h-[calc(100svh-4rem)] w-full flex-col justify-center overflow-hidden bg-hero-background">
         <HeroSlider />
-        <div className="relative flex min-h-[560px] flex-col items-center justify-center px-6 py-16 text-center md:min-h-[640px]">
+        <div className="relative flex w-full flex-col items-center justify-center px-6 py-16 text-center">
           <div className="mb-6 inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1 text-[13px] font-medium text-sand-50 ring-1 ring-white/20">
             <span className="size-2 rounded-full bg-gold-600" />
             Built for UAE & GCC professionals
@@ -32,12 +32,10 @@ export function Landing() {
         </div>
       </section>
 
-      <section className="relative isolate overflow-hidden bg-navy-950 py-24 text-sand-50">
-        <img src="/images/dubai-marina-twilight.jpg" alt="" className="absolute inset-0 h-full w-full object-cover opacity-45" />
-        <div className="absolute inset-0 bg-gradient-to-r from-black/80 via-navy-950/75 to-black/70" />
+      <section className="relative isolate overflow-hidden border-b border-navy-900/5 bg-sand-100 py-24 text-navy-900">
         <div className="relative mx-auto max-w-3xl px-6 text-center">
           <h2 className="font-display text-4xl font-medium">A first job, or a relocation.</h2>
-          <p className="mt-4 text-sand-50/80">The UAE guide covers visas, rents, and the first weeks. Save the CV on your account when you are ready to send it.</p>
+          <p className="mt-4 text-navy-900/70">The UAE guide covers visas, rents, and the first weeks. Save the CV on your account when you are ready to send it.</p>
           <Link to="/uae-guide" className="mt-8 inline-flex rounded-xl bg-gold-600 px-6 py-3 font-semibold text-navy-950 no-underline">Open the UAE guide</Link>
         </div>
       </section>
