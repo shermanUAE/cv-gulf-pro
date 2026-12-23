@@ -36,6 +36,30 @@
   ],
   "rewrites": [
     {
+      "source": "/api/usage/:path*",
+      "destination": "/api/usage?__cvgp_path=:path*"
+    },
+    {
+      "source": "/api/admin/:path*",
+      "destination": "/api/admin?__cvgp_path=:path*"
+    },
+    {
+      "source": "/api/platinum/:path*",
+      "destination": "/api/platinum?__cvgp_path=:path*"
+    },
+    {
+      "source": "/api/guide-facts/:path*",
+      "destination": "/api/guide-facts?__cvgp_path=:path*"
+    },
+    {
+      "source": "/api/mock-interview/:path*",
+      "destination": "/api/mock-interview?__cvgp_path=:path*"
+    },
+    {
+      "source": "/api/payments/addon/:path*",
+      "destination": "/api/payments/addon?__cvgp_path=:path*"
+    },
+    {
       "source": "/((?!api/|assets/|images/|fonts/|robots\\.txt|sitemap\\.xml|favicon\\.svg|favicon\\.ico|og-image\\.png).*)",
       "destination": "/index.html"
     }

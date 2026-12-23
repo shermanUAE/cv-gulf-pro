@@ -65,7 +65,12 @@ const routes: Record<string, (request: Request) => Promise<Response>> = {
 };
 
 export async function route(request: Request) {
-  const pathname = new URL(request.url).pathname.replace(/\/$/, "") || "/";
+  const requestUrl = new URL(request.url);
+  const rewrittenPath = requestUrl.searchParams.get("__cvgp_path");
+  const pathname =
+    (rewrittenPath !== null && /^\/(api\/(usage|admin|platinum|guide-facts|mock-interview)|api\/payments\/addon)$/.test(requestUrl.pathname.replace(/\/$/, ""))
+      ? `${requestUrl.pathname.replace(/\/$/, "")}/${rewrittenPath}`.replace(/\/$/, "")
+      : requestUrl.pathname.replace(/\/$/, "")) || "/";
   if (pathname === "/api/health") {
     if (request.method !== "GET" && request.method !== "HEAD") {
       return json({ error: "Method not allowed", code: "method" }, 405);
