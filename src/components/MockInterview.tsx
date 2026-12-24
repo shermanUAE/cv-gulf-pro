@@ -220,18 +220,19 @@ function Studio() {
   const [report, setReport] = useState<Report | null>(null);
   const [evalError, setEvalError] = useState<string | null>(null);
   const [duration, setDuration] = useState(0);
+  const [sessionId, setSessionId] = useState<string | null>(null);
 
   const industry = sector === "custom" ? custom.trim() : uaeSectors.find((item) => item.id === sector)?.en ?? "";
   const titles = uaeSectors.find((item) => item.id === sector)?.titles ?? [];
 
   const config = { industry, role: role.trim(), level };
 
-  async function evaluate(transcript: Line[], seconds: number) {
+  async function evaluate(transcript: Line[], seconds: number, activeSessionId = sessionId) {
     setPhase("evaluating");
     setEvalError(null);
     setDuration(seconds);
     try {
-      const result = await callApi<Report>({ action: "evaluate", ...config, elapsedSeconds: Math.min(400, seconds), messages: transcript });
+      const result = await callApi<Report>({ action: "evaluate", ...config, sessionId: activeSessionId, messages: transcript });
       setReport(result);
       setPhase("report");
     } catch (caught) {
@@ -256,6 +257,7 @@ function Studio() {
     }
     setLines([]);
     setReport(null);
+    setSessionId(null);
     setPhase("live");
   }
 
@@ -307,7 +309,7 @@ function Studio() {
         </section>
       )}
 
-      {phase === "live" && <LiveCall config={config} onEnd={(transcript, seconds) => { setLines(transcript); void evaluate(transcript, seconds); }} />}
+      {phase === "live" && <LiveCall config={config} onSession={setSessionId} onEnd={(transcript, seconds, activeSessionId) => { setLines(transcript); setSessionId(activeSessionId); void evaluate(transcript, seconds, activeSessionId); }} />}
 
       {phase === "evaluating" && (
         <section className="grid min-h-[70vh] place-items-center bg-navy-950 px-6 text-center text-sand-50">
@@ -338,7 +340,7 @@ function Studio() {
   );
 }
 
-function LiveCall({ config, onEnd }: { config: { industry: string; role: string; level: Level }; onEnd: (lines: Line[], seconds: number) => void }) {
+function LiveCall({ config, onEnd, onSession }: { config: { industry: string; role: string; level: Level }; onEnd: (lines: Line[], seconds: number, sessionId: string | null) => void; onSession: (sessionId: string) => void }) {
   const [lines, setLines] = useState<Line[]>([]);
   const [status, setStatus] = useState<Status>("connecting");
   const [remaining, setRemaining] = useState(CALL_SECONDS);
@@ -366,8 +368,11 @@ function LiveCall({ config, onEnd }: { config: { industry: string; role: string;
   const voiceRef = useRef<{ voice: SpeechSynthesisVoice | null; male: boolean }>({ voice: null, male: false });
   const logEnd = useRef<HTMLDivElement | null>(null);
   const interimRef = useRef("");
+  const sessionIdRef = useRef<string | null>(null);
   const onEndRef = useRef(onEnd);
   onEndRef.current = onEnd;
+  const onSessionRef = useRef(onSession);
+  onSessionRef.current = onSession;
   useEffect(() => { interimRef.current = interim; }, [interim]);
 
   const Ctor = recognitionCtor();
@@ -434,14 +439,19 @@ function LiveCall({ config, onEnd }: { config: { industry: string; role: string;
     stopAll();
     const pending = finalText.current.trim();
     const transcript = pending ? [...linesRef.current, { role: "candidate" as const, text: pending }] : linesRef.current;
-    onEndRef.current(transcript, Math.min(CALL_SECONDS, elapsed()));
+    onEndRef.current(transcript, Math.min(CALL_SECONDS, elapsed()), sessionIdRef.current);
   }, [stopAll]);
 
   const ask = useCallback(async (history: Line[]) => {
     busy.current = true;
     setStatus("thinking");
     try {
-      const { reply } = await callApi<{ reply: string }>({ action: "turn", ...config, elapsedSeconds: Math.min(400, elapsed()), messages: history });
+      const payload = await callApi<{ reply: string; sessionId?: string }>({ action: "turn", ...config, sessionId: sessionIdRef.current ?? undefined, messages: history });
+      if (payload.sessionId) {
+        sessionIdRef.current = payload.sessionId;
+        onSessionRef.current(payload.sessionId);
+      }
+      const { reply } = payload;
       if (ended.current) return;
       const next = [...history, { role: "interviewer" as const, text: reply }];
       linesRef.current = next;

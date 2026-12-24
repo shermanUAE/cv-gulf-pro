@@ -159,7 +159,7 @@ export async function route(request: Request) {
   }
   if (pathname === "/api/mock-interview") {
     const { mockInterviewRoute } = await import("./mock-interview.js");
-    return withAiGuard(request, mockInterviewRoute, { requireAuth: true, resource: "mock_interview", aiBucket: "cv_cover", checkAiBreaker: true, rateLimit: { purpose: "ai_minute", limit: 10, windowSeconds: 60, failClosed: true } }, pathname, 2);
+    return withAiGuard(request, mockInterviewRoute, { requireAuth: true, checkAiBreaker: true, rateLimit: { purpose: "ai_minute", limit: 10, windowSeconds: 60, failClosed: true } }, pathname, 2);
   }
   if (pathname === "/api/networking-events") {
     const { networkingEventsRoute } = await import("./networking-events.js");

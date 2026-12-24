@@ -299,6 +299,13 @@ export async function recordSuccessfulUsage(input: {
   return record;
 }
 
+export async function rollbackMockInterviewUsage(userId: string, email = ""): Promise<UserUsageRecord> {
+  const record = await getOrCreateUserUsage(userId, email);
+  record.counters.mock_interview = Math.max(0, (record.counters.mock_interview || 0) - 1);
+  await persistUserUsage(record);
+  return record;
+}
+
 export async function grantCreditsToUser(userId: string, credits: number, email = ""): Promise<UserUsageRecord> {
   const record = await getOrCreateUserUsage(userId, email);
   record.credits += credits;

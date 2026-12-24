@@ -16,6 +16,20 @@ export function extractJsonText(raw: string): string {
   return text;
 }
 
+type GrokJsonFn = (
+  system: string,
+  user: string,
+  maxTokens?: number,
+  temperature?: number,
+  options?: { fast?: boolean },
+) => Promise<string>;
+
+let grokJsonOverride: GrokJsonFn | null = null;
+
+export function setGrokJsonForTests(fn: GrokJsonFn | null) {
+  grokJsonOverride = fn;
+}
+
 export async function grokJson(
   system: string,
   user: string,
@@ -23,6 +37,7 @@ export async function grokJson(
   temperature = 0.3,
   options: { fast?: boolean } = {},
 ): Promise<string> {
+  if (grokJsonOverride) return grokJsonOverride(system, user, maxTokens, temperature, options);
   const key = process.env.XAI_API_KEY?.trim();
   if (!key) {
     throw new AiError(

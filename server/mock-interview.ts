@@ -3,6 +3,15 @@ import { AiError } from "../src/lib/ai-schemas.js";
 import { readCurrentUser } from "./auth.js";
 import { grokJson } from "./grok.js";
 import { json } from "./http.js";
+import {
+  abandonInterviewSession,
+  beginScorecard,
+  completeScorecard,
+  recordInterviewTurn,
+  requireInterviewSession,
+  sessionElapsedSeconds,
+  startInterviewSession,
+} from "./interview-session.js";
 
 const Message = z.object({
   role: z.enum(["interviewer", "candidate"]),
@@ -13,7 +22,8 @@ const Base = z.object({
   industry: z.string().trim().min(2).max(120),
   role: z.string().trim().max(120).default(""),
   level: z.enum(["Fresher", "Mid-Career", "Senior", "Executive"]).default("Mid-Career"),
-  elapsedSeconds: z.number().min(0).max(400).default(0),
+  elapsedSeconds: z.number().min(0).max(400).optional(),
+  sessionId: z.string().trim().min(8).max(80).optional(),
   messages: z.array(Message).max(80).default([]),
 });
 
@@ -58,9 +68,9 @@ function clean(text: string) {
   return text.replace(/\*+/g, "").replace(/^\s*(David|David Mercer|Interviewer)\s*:\s*/i, "").replace(/\s+/g, " ").trim();
 }
 
-async function turn(input: Input) {
+async function turn(input: Input, elapsedSeconds: number) {
   const first = input.messages.length === 0;
-  const remaining = Math.max(0, 300 - Math.round(input.elapsedSeconds));
+  const remaining = Math.max(0, 300 - Math.round(elapsedSeconds));
   const system = [
     persona,
     "Rules:",
@@ -93,7 +103,7 @@ function verdictFor(score: number) {
   return "Needs Practice";
 }
 
-async function evaluate(input: Input) {
+async function evaluate(input: Input, elapsedSeconds: number) {
   const answers = input.messages.filter((item) => item.role === "candidate");
   const words = answers.reduce((total, item) => total + item.text.split(/\s+/).filter(Boolean).length, 0);
   if (answers.length === 0 || words < 4) {
@@ -115,7 +125,7 @@ async function evaluate(input: Input) {
     "Never mention AI, models or software vendors.",
     'Return JSON only: {"overallScore": number, "verdict": "Strong Hire" | "Promising — Needs Polish" | "Needs Practice", "scores": {"communication": number, "starEvidence": number, "industryDepth": number, "uaeReadiness": number}, "strengths": [3 strings], "improvements": [3 strings], "nextSteps": [2-3 strings]}',
   ].join("\n");
-  const user = context(input) + "\nCall length: " + Math.round(input.elapsedSeconds) + " seconds. Candidate answers: " + answers.length + ", about " + words + " words in total.\n\nTranscript:\n" + transcript(input.messages);
+  const user = context(input) + "\nCall length: " + Math.round(elapsedSeconds) + " seconds. Candidate answers: " + answers.length + ", about " + words + " words in total.\n\nTranscript:\n" + transcript(input.messages);
   const raw = parseObject(await grokJson(system, user, 2200, 0.3));
   const scoresRaw = (raw.scores ?? {}) as Record<string, unknown>;
   let scores = {
@@ -154,7 +164,50 @@ export async function mockInterviewRoute(request: Request) {
   if (!parsed.success) return json({ error: "Check the interview details and try again.", code: "invalid" }, 400);
   try {
     limit(user.email);
-    return json(parsed.data.action === "turn" ? await turn(parsed.data) : await evaluate(parsed.data));
+    const input = parsed.data;
+    const starting = input.action === "turn" && !input.sessionId && input.messages.length === 0;
+    let session;
+    if (starting) {
+      const started = await startInterviewSession({
+        userId: user.id,
+        email: user.email,
+        isPaidMember: user.unlocked,
+        industry: input.industry,
+        role: input.role,
+        level: input.level,
+      });
+      if (!started.ok) return json({ error: started.message, code: started.code }, started.status);
+      session = started.session;
+    } else {
+      const required = await requireInterviewSession({ sessionId: input.sessionId, userId: user.id });
+      if (!required.ok) return json({ error: required.message, code: required.code }, required.status);
+      session = required.session;
+    }
+
+    const elapsedSeconds = sessionElapsedSeconds(session);
+
+    if (input.action === "turn") {
+      const turned = await recordInterviewTurn(session);
+      if (!turned.ok) return json({ error: turned.message, code: turned.code }, turned.status);
+      try {
+        const result = await turn(input, elapsedSeconds);
+        return json({ ...result, sessionId: session.id, elapsedSeconds, turnCount: session.turnCount });
+      } catch (error) {
+        if (starting) await abandonInterviewSession(session);
+        throw error;
+      }
+    }
+
+    const scoring = await beginScorecard(session);
+    if (!scoring.ok) return json({ error: scoring.message, code: scoring.code }, scoring.status);
+    try {
+      const result = await evaluate(input, elapsedSeconds);
+      await completeScorecard(session, true);
+      return json({ ...result, sessionId: session.id, elapsedSeconds });
+    } catch (error) {
+      await completeScorecard(session, false);
+      throw error;
+    }
   } catch (error) {
     if (error instanceof AiError) return json({ error: error.code === "missing_key" ? "The live interviewer is not available right now. Please try again later." : error.message, code: error.code }, error.status);
     console.error("Mock interview failed");
