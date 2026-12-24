@@ -3,6 +3,15 @@ import { AiError } from "../src/lib/ai-schemas.js";
 import { readCurrentUser } from "./auth.js";
 import { grokJson } from "./grok.js";
 import { json } from "./http.js";
+import {
+  abandonInterviewSession,
+  beginScorecard,
+  completeScorecard,
+  recordInterviewTurn,
+  requireInterviewSession,
+  sessionElapsedSeconds,
+  startInterviewSession,
+} from "./interview-session.js";
 
 const Message = z.object({
   role: z.enum(["interviewer", "candidate"]),
@@ -13,7 +22,8 @@ const Base = z.object({
   industry: z.string().trim().min(2).max(120),
   role: z.string().trim().max(120).default(""),
   level: z.enum(["Fresher", "Mid-Career", "Senior", "Executive"]).default("Mid-Career"),
-  elapsedSeconds: z.number().min(0).max(400).default(0),
+  elapsedSeconds: z.number().min(0).max(400).optional(),
+  sessionId: z.string().trim().min(8).max(80).optional(),
   messages: z.array(Message).max(80).default([]),
 });
 
@@ -33,7 +43,7 @@ function limit(key: string) {
   hits.set(key, recent);
 }
 
-const persona = "You are David Mercer, Senior Hiring Director, a warm but exacting white British-American corporate executive who has hired across the UAE and wider Gulf for 18 years. You are conducting a live, spoken 5-minute video interview.";
+const persona = "You are David Mercer, an AI interviewer presenting as a Senior Hiring Director who has hired across the UAE and wider Gulf for 18 years. You are conducting a live, spoken 5-minute practice interview. If the candidate asks, say clearly that you are an AI interviewer.";
 
 function transcript(messages: Input["messages"]) {
   return messages.map((item) => (item.role === "interviewer" ? "David" : "Candidate") + ": " + item.text).join("\n");
@@ -58,9 +68,9 @@ function clean(text: string) {
   return text.replace(/\*+/g, "").replace(/^\s*(David|David Mercer|Interviewer)\s*:\s*/i, "").replace(/\s+/g, " ").trim();
 }
 
-async function turn(input: Input) {
+async function turn(input: Input, elapsedSeconds: number) {
   const first = input.messages.length === 0;
-  const remaining = Math.max(0, 300 - Math.round(input.elapsedSeconds));
+  const remaining = Math.max(0, 300 - Math.round(elapsedSeconds));
   const system = [
     persona,
     "Rules:",
@@ -71,7 +81,7 @@ async function turn(input: Input) {
     "- Mix competency (STAR) questions, industry-specific technical or situational questions, and UAE-relevant questions (working with multicultural teams, client expectations in the Gulf, notice period, visa or relocation readiness) appropriate to the level.",
     "- If an answer is vague, politely probe for a concrete example, numbers, or their personal role. Never invent facts about the candidate.",
     "- If fewer than 40 seconds remain, thank them warmly, say you have enough for today, and tell them to hang up to see their scorecard. Do not ask another question then.",
-    "- Never mention being an AI, a model, a company that built you, or any software vendor.",
+    "- If asked whether you are human, say clearly that you are an AI interviewer. Do not name software vendors.",
     'Return JSON only: {"reply": "what David says aloud"}',
   ].join("\n");
   const user = context(input) + "\nSeconds remaining in the call: " + remaining + "\n\n" + (first ? "The call has just connected. Open the interview." : "Conversation so far:\n" + transcript(input.messages) + "\n\nRespond to the candidate's latest message as David.");
@@ -93,7 +103,7 @@ function verdictFor(score: number) {
   return "Needs Practice";
 }
 
-async function evaluate(input: Input) {
+async function evaluate(input: Input, elapsedSeconds: number) {
   const answers = input.messages.filter((item) => item.role === "candidate");
   const words = answers.reduce((total, item) => total + item.text.split(/\s+/).filter(Boolean).length, 0);
   if (answers.length === 0 || words < 4) {
@@ -108,14 +118,14 @@ async function evaluate(input: Input) {
     };
   }
   const system = [
-    "You are an expert UAE and Gulf hiring panel reviewing a recorded 5-minute mock interview. Be honest, specific and fair; do not flatter.",
+    "You are an expert UAE and Gulf hiring panel reviewing a 5-minute mock interview. Be honest, specific and fair; do not flatter.",
     "Score only what the candidate actually said. Short, vague or few answers must score low. Never invent achievements.",
     "Scores are integers 0-100: communication (clarity, structure, concision), starEvidence (situation-task-action-result with real numbers), industryDepth (knowledge of the industry and role), uaeReadiness (awareness of Gulf work culture, multicultural teams, notice period, visa or relocation readiness).",
     "Strengths and improvements must reference specific things the candidate said. Next steps should be concrete; where useful mention practising STAR stories with the checklist on /toolkit or strengthening the CV in /builder.",
-    "Never mention AI, models or software vendors.",
+    "Do not name software vendors. The candidate already knows this is an AI practice interview.",
     'Return JSON only: {"overallScore": number, "verdict": "Strong Hire" | "Promising — Needs Polish" | "Needs Practice", "scores": {"communication": number, "starEvidence": number, "industryDepth": number, "uaeReadiness": number}, "strengths": [3 strings], "improvements": [3 strings], "nextSteps": [2-3 strings]}',
   ].join("\n");
-  const user = context(input) + "\nCall length: " + Math.round(input.elapsedSeconds) + " seconds. Candidate answers: " + answers.length + ", about " + words + " words in total.\n\nTranscript:\n" + transcript(input.messages);
+  const user = context(input) + "\nCall length: " + Math.round(elapsedSeconds) + " seconds. Candidate answers: " + answers.length + ", about " + words + " words in total.\n\nTranscript:\n" + transcript(input.messages);
   const raw = parseObject(await grokJson(system, user, 2200, 0.3));
   const scoresRaw = (raw.scores ?? {}) as Record<string, unknown>;
   let scores = {
@@ -154,7 +164,50 @@ export async function mockInterviewRoute(request: Request) {
   if (!parsed.success) return json({ error: "Check the interview details and try again.", code: "invalid" }, 400);
   try {
     limit(user.email);
-    return json(parsed.data.action === "turn" ? await turn(parsed.data) : await evaluate(parsed.data));
+    const input = parsed.data;
+    const starting = input.action === "turn" && !input.sessionId && input.messages.length === 0;
+    let session;
+    if (starting) {
+      const started = await startInterviewSession({
+        userId: user.id,
+        email: user.email,
+        isPaidMember: user.unlocked,
+        industry: input.industry,
+        role: input.role,
+        level: input.level,
+      });
+      if (!started.ok) return json({ error: started.message, code: started.code }, started.status);
+      session = started.session;
+    } else {
+      const required = await requireInterviewSession({ sessionId: input.sessionId, userId: user.id });
+      if (!required.ok) return json({ error: required.message, code: required.code }, required.status);
+      session = required.session;
+    }
+
+    const elapsedSeconds = sessionElapsedSeconds(session);
+
+    if (input.action === "turn") {
+      const turned = await recordInterviewTurn(session);
+      if (!turned.ok) return json({ error: turned.message, code: turned.code }, turned.status);
+      try {
+        const result = await turn(input, elapsedSeconds);
+        return json({ ...result, sessionId: session.id, elapsedSeconds, turnCount: session.turnCount });
+      } catch (error) {
+        if (starting) await abandonInterviewSession(session);
+        throw error;
+      }
+    }
+
+    const scoring = await beginScorecard(session);
+    if (!scoring.ok) return json({ error: scoring.message, code: scoring.code }, scoring.status);
+    try {
+      const result = await evaluate(input, elapsedSeconds);
+      await completeScorecard(session, true);
+      return json({ ...result, sessionId: session.id, elapsedSeconds });
+    } catch (error) {
+      await completeScorecard(session, false);
+      throw error;
+    }
   } catch (error) {
     if (error instanceof AiError) return json({ error: error.code === "missing_key" ? "The live interviewer is not available right now. Please try again later." : error.message, code: error.code }, error.status);
     console.error("Mock interview failed");

@@ -24,12 +24,15 @@ export class ClientError extends Error {
   }
 }
 
+import { turnstileHeaders } from "./turnstile";
+
 export async function postAi<T>(path: string, body: unknown): Promise<T> {
   let response: Response;
   try {
     response = await fetch(path, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      credentials: "include",
+      headers: { "content-type": "application/json", ...turnstileHeaders() },
       body: JSON.stringify(body),
     });
   } catch {

@@ -7,6 +7,7 @@ import { blankCv } from "../src/lib/builder-model";
 import { suggestSector } from "../src/lib/options";
 import { emergencyLines, emiratesGuide, taxiLines, visaPathways } from "../src/lib/uae-guide";
 import { supportInbox } from "../server/support";
+import { markEmailVerifiedForTests } from "../server/auth";
 
 function cookies(response: Response) {
   return response.headers.getSetCookie().map((cookie) => cookie.split(";")[0]).join("; ");
@@ -27,6 +28,9 @@ describe("accounts, support, salaries, and job filters", () => {
     const session = (await me.json()) as { user: { email: string; unlocked: boolean } };
     expect(session.user.email).toBe(email);
     expect(session.user.unlocked).toBe(false);
+    const unverifiedCheckout = await route(new Request("http://local/api/payments/paynow/initiate", { method: "POST", headers: { cookie: jar, "content-type": "application/json" }, body: "{}" }));
+    expect(unverifiedCheckout.status).toBe(403);
+    await markEmailVerifiedForTests(email);
     const unlock = await route(new Request("http://local/api/auth/unlock", { method: "POST", headers: { cookie: jar, "content-type": "application/json" }, body: "{}" }));
     expect(unlock.status).toBe(402);
     const paynowInit = await route(new Request("http://local/api/payments/paynow/initiate", { method: "POST", headers: { cookie: jar, "content-type": "application/json" }, body: "{}" }));

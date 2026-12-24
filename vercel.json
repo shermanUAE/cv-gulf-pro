@@ -60,6 +60,10 @@
       "destination": "/api/payments/addon?__cvgp_path=:path*"
     },
     {
+      "source": "/api/payments/paynow/status",
+      "destination": "/api/payments/paynow/initiate?__cvgp_path=status"
+    },
+    {
       "source": "/((?!api/|assets/|images/|fonts/|robots\\.txt|sitemap\\.xml|favicon\\.svg|favicon\\.ico|og-image\\.png).*)",
       "destination": "/index.html"
     }

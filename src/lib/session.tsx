@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { turnstileHeaders } from "./turnstile";
 
-export type SessionUser = { id: string; email: string; name: string; unlocked: boolean };
+export type SessionUser = { id: string; email: string; name: string; unlocked: boolean; emailVerified?: boolean };
 
 type AuthApi = {
   user: SessionUser | null;
@@ -18,7 +19,7 @@ async function send(path: string, body?: unknown) {
   const response = await fetch(path, {
     method: body ? "POST" : "GET",
     credentials: "include",
-    headers: body ? { "content-type": "application/json" } : undefined,
+    headers: body ? { "content-type": "application/json", ...turnstileHeaders() } : undefined,
     body: body ? JSON.stringify(body) : undefined,
   });
   const payload = (await response.json().catch(() => ({}))) as {
@@ -26,6 +27,7 @@ async function send(path: string, body?: unknown) {
     error?: string;
     redirectUrl?: string;
     alreadyUnlocked?: boolean;
+    reference?: string;
   };
   if (!response.ok) throw new Error(payload.error || "Please try again.");
   return payload;
@@ -93,6 +95,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (refreshed?.unlocked) return refreshed;
       }
       if (payload.redirectUrl) {
+        if (payload.reference) sessionStorage.setItem("cvgp_payment_reference", payload.reference);
         window.location.href = payload.redirectUrl;
         return user ?? { id: "", email: "", name: "", unlocked: false };
       }

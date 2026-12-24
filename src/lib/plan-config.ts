@@ -2,6 +2,8 @@ export const TERMS_VERSION = "2026-12-23.v1";
 
 export interface PlanConfig {
   memberPriceAed: number;
+  memberPriceUsd: number;
+  memberChargeCurrency: "USD";
   extraMockInterviewAed: number;
   extraMockInterviewUsd: number;
   platinumPriceAed: number;
@@ -23,6 +25,8 @@ export interface PlanConfig {
 
 export const DEFAULT_PLAN_CONFIG: Readonly<PlanConfig> = {
   memberPriceAed: 49,
+  memberPriceUsd: 13.35,
+  memberChargeCurrency: "USD",
   extraMockInterviewAed: 9,
   extraMockInterviewUsd: 2.45,
   platinumPriceAed: 790,

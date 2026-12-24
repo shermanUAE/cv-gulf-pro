@@ -1,12 +1,14 @@
-import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { TERMS_VERSION } from "../src/lib/plan-config.js";
 import { readCurrentUser } from "./auth.js";
+import { getSigningSecret } from "./secret.js";
 import { getFeatureFlags } from "./feature-flags.js";
 import { json } from "./http.js";
 import { getPlanConfig } from "./plan-config.js";
 import { recordCreditPackSale } from "./ai-metering.js";
 import { computePaynowHash } from "./payments-paynow.js";
+import { isPaidStatus, normalizeAmount, pollPaynowStatus, verifyPaynowFieldsHash } from "./paynow-verify.js";
 import {
   checkAndSetPersistentSignals,
   claimWebhookIdempotency,
@@ -62,9 +64,11 @@ interface PendingAddonOrder {
   addonType: "extra_mock_interview" | "credit_pack_25";
   amountAed: number;
   amountUsd?: number;
-  currency?: "USD";
+  amount: string;
+  currency: "USD";
   status: "pending" | "paid" | "failed";
   createdAt: number;
+  pollUrl?: string;
 }
 
 interface VisitorDraft {
@@ -83,13 +87,9 @@ const visitorDrafts = new Map<string, VisitorDraft>();
 
 const VISITOR_COOKIE = "cvgp_visitor";
 
-function signingSecret(): string {
-  return process.env.SESSION_SECRET?.trim() || process.env.AUTH_SECRET?.trim() || "cv-gulf-preview-auth-secret";
-}
-
 export function signToken(payload: object): string {
   const body = Buffer.from(JSON.stringify(payload)).toString("base64url");
-  const mac = createHmac("sha256", signingSecret()).update(body).digest("base64url");
+  const mac = createHmac("sha256", getSigningSecret()).update(body).digest("base64url");
   return `${body}.${mac}`;
 }
 
@@ -97,7 +97,13 @@ export function verifySignedToken<T>(token: string | undefined): T | null {
   if (!token) return null;
   const [body, mac] = token.split(".");
   if (!body || !mac) return null;
-  const expected = createHmac("sha256", signingSecret()).update(body).digest("base64url");
+  let secret: string;
+  try {
+    secret = getSigningSecret();
+  } catch {
+    return null;
+  }
+  const expected = createHmac("sha256", secret).update(body).digest("base64url");
   const a = Buffer.from(mac);
   const b = Buffer.from(expected);
   if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
@@ -293,6 +299,13 @@ export async function recordSuccessfulUsage(input: {
     costUnits: input.costUnits ?? 1,
     ip: input.ip,
   });
+  return record;
+}
+
+export async function rollbackMockInterviewUsage(userId: string, email = ""): Promise<UserUsageRecord> {
+  const record = await getOrCreateUserUsage(userId, email);
+  record.counters.mock_interview = Math.max(0, (record.counters.mock_interview || 0) - 1);
+  await persistUserUsage(record);
   return record;
 }
 
@@ -540,18 +553,11 @@ const AddonInitiateSchema = z
   })
   .strict();
 
-function paynowWebhookSignature(payload: Record<string, string>, integrationKey: string): string {
-  const keys = Object.keys(payload)
-    .filter((k) => k.toLowerCase() !== "hash")
-    .sort();
-  const joined = keys.map((k) => payload[k]).join("") + integrationKey;
-  return createHash("sha512").update(joined).digest("hex").toUpperCase();
-}
-
 export async function addonInitiateRoute(request: Request): Promise<Response> {
   if (request.method !== "POST") return json({ error: "Method not allowed", code: "method" }, 405);
   const user = await readCurrentUser(request);
   if (!user) return json({ error: "Please log in first.", code: "unauthorized" }, 401);
+  if (!user.emailVerified) return json({ error: "Verify your email before starting checkout.", code: "email_unverified" }, 403);
 
   let body: unknown;
   try {
@@ -582,6 +588,7 @@ export async function addonInitiateRoute(request: Request): Promise<Response> {
     addonType: parsed.data.addonType,
     amountAed,
     amountUsd,
+    amount: paynowAmount,
     currency: "USD",
     status: "pending",
     createdAt: Date.now(),
@@ -638,6 +645,14 @@ export async function addonInitiateRoute(request: Request): Promise<Response> {
     if (parsedResponse.status?.toLowerCase() !== "ok" || !parsedResponse.browserurl) {
       return json({ ...base, ok: false, redirectUrl: null, error: "Could not start PayNow checkout. Please try again or contact support@cvgulfpro.com." }, 502);
     }
+    if (!verifyPaynowFieldsHash(parsedResponse, integrationKey)) {
+      return json({ ...base, ok: false, redirectUrl: null, error: "PayNow initiation could not be verified.", code: "invalid_initiation_hash" }, 502);
+    }
+    if (parsedResponse.pollurl) {
+      order.pollUrl = parsedResponse.pollurl;
+      addonOrders.set(reference, order);
+      await redisSetJson(`addon_order:${reference}`, order, 60 * 60 * 24 * 7).catch(() => undefined);
+    }
     return json({
       ...base,
       redirectUrl: parsedResponse.browserurl,
@@ -652,7 +667,8 @@ export async function addonInitiateRoute(request: Request): Promise<Response> {
 const AddonWebhookSchema = z.object({
   reference: z.string().min(4),
   status: z.string().min(2),
-  amount: z.string().optional(),
+  amount: z.string().min(1),
+  currency: z.string().optional(),
   eventId: z.string().optional(),
   hash: z.string().min(16),
 });
@@ -675,31 +691,40 @@ export async function addonWebhookRoute(request: Request): Promise<Response> {
     return json({ error: "Invalid webhook payload", code: "validation_error" }, 400);
   }
 
-  const expected = paynowWebhookSignature(rawPayload, integrationKey);
-  const provided = parsed.data.hash.toUpperCase();
-  const a = Buffer.from(expected);
-  const b = Buffer.from(provided);
-  if (a.length !== b.length || !timingSafeEqual(a, b)) {
+  if (!verifyPaynowFieldsHash(rawPayload, integrationKey)) {
     return json({ error: "Invalid webhook signature", code: "invalid_signature" }, 403);
-  }
-
-  const eventId = parsed.data.eventId || `${parsed.data.reference}:${parsed.data.status}`;
-  const claimed = await claimWebhookIdempotency(eventId);
-  if (!claimed) {
-    return json({ ok: true, idempotentDuplicate: true });
   }
 
   const order =
     addonOrders.get(parsed.data.reference) ||
     (await redisGetJson<PendingAddonOrder>(`addon_order:${parsed.data.reference}`).catch(() => null));
   if (!order) {
-    return json({ error: "Order not found", code: "not_found" }, 404);
+    return json({ error: "Order not found", code: "unknown_reference" }, 404);
+  }
+
+  if (normalizeAmount(parsed.data.amount) !== normalizeAmount(order.amount || order.amountUsd || 0)) {
+    return json({ error: "Payment amount does not match the stored order.", code: "amount_mismatch" }, 409);
+  }
+  if (rawPayload.currency && rawPayload.currency.toUpperCase() !== order.currency) {
+    return json({ error: "Payment currency does not match the stored order.", code: "currency_mismatch" }, 409);
+  }
+
+  if (order.status === "paid") {
+    return json({ ok: true, unlocked: order.addonType, idempotentDuplicate: true });
   }
 
   const normalizedStatus = parsed.data.status.toLowerCase();
-  if (normalizedStatus === "paid" || normalizedStatus === "awaiting delivery" || normalizedStatus === "delivered") {
+  if (isPaidStatus(normalizedStatus)) {
+    if (!order.pollUrl) {
+      return json({ error: "Payment could not be verified with PayNow.", code: "poll_unverified" }, 409);
+    }
+    const polled = await pollPaynowStatus(order.pollUrl, integrationKey);
+    if (!polled || !isPaidStatus(polled.status) || (polled.reference && polled.reference !== order.reference) || (polled.amount && normalizeAmount(polled.amount) !== normalizeAmount(order.amount))) {
+      return json({ error: "PayNow poll verification failed.", code: "poll_unverified" }, 409);
+    }
     order.status = "paid";
     addonOrders.set(order.reference, order);
+    await redisSetJson(`addon_order:${order.reference}`, order, 60 * 60 * 24 * 7).catch(() => undefined);
     const config = await getPlanConfig();
     if (order.addonType === "extra_mock_interview") {
       await unlockExtraMockInterview(order.userId, order.email);
@@ -708,6 +733,8 @@ export async function addonWebhookRoute(request: Request): Promise<Response> {
       recordCreditPackSale(order.amountUsd ? Number((order.amountUsd * config.aedPerUsd).toFixed(2)) : order.amountAed);
     }
     logUsageEvent({ userId: order.userId, resource: order.addonType, action: `webhook_paid:${order.reference}` });
+    const eventId = parsed.data.eventId || `${parsed.data.reference}:${parsed.data.status}`;
+    await claimWebhookIdempotency(eventId);
     return json({ ok: true, unlocked: order.addonType });
   }
 
@@ -801,6 +828,29 @@ export async function cleanupRecordingsCronRoute(request: Request): Promise<Resp
     }
   }
   return json({ ok: true, deleted, checkedAt: new Date().toISOString() });
+}
+
+export async function addonStatusRoute(request: Request): Promise<Response> {
+  if (request.method !== "GET" && request.method !== "HEAD") return json({ error: "Method not allowed", code: "method" }, 405);
+  const user = await readCurrentUser(request);
+  if (!user) return json({ error: "Please log in first.", code: "unauthorized" }, 401);
+  const url = new URL(request.url);
+  const reference = (url.searchParams.get("reference") || url.searchParams.get("order") || "").trim();
+  const order =
+    (reference ? addonOrders.get(reference) : Array.from(addonOrders.values()).filter((item) => item.userId === user.id).sort((a, b) => b.createdAt - a.createdAt)[0]) ||
+    (reference ? await redisGetJson<PendingAddonOrder>(`addon_order:${reference}`).catch(() => null) : null);
+  if (!order || order.userId !== user.id) {
+    return json({ status: "failed", paid: false, error: "Payment record not found.", source: "server_record" }, 404);
+  }
+  return json({
+    reference: order.reference,
+    status: order.status,
+    amount: order.amount,
+    currency: order.currency,
+    addonType: order.addonType,
+    paid: order.status === "paid",
+    source: "server_record",
+  });
 }
 
 export function resetUsageStoreForTests() {
