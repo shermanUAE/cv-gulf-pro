@@ -1,4 +1,4 @@
-import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { TERMS_VERSION } from "../src/lib/plan-config.js";
 import { readCurrentUser } from "./auth.js";
@@ -8,6 +8,7 @@ import { json } from "./http.js";
 import { getPlanConfig } from "./plan-config.js";
 import { recordCreditPackSale } from "./ai-metering.js";
 import { computePaynowHash } from "./payments-paynow.js";
+import { isPaidStatus, normalizeAmount, pollPaynowStatus, verifyPaynowFieldsHash } from "./paynow-verify.js";
 import {
   checkAndSetPersistentSignals,
   claimWebhookIdempotency,
@@ -63,9 +64,11 @@ interface PendingAddonOrder {
   addonType: "extra_mock_interview" | "credit_pack_25";
   amountAed: number;
   amountUsd?: number;
-  currency?: "USD";
+  amount: string;
+  currency: "USD";
   status: "pending" | "paid" | "failed";
   createdAt: number;
+  pollUrl?: string;
 }
 
 interface VisitorDraft {
@@ -550,14 +553,6 @@ const AddonInitiateSchema = z
   })
   .strict();
 
-function paynowWebhookSignature(payload: Record<string, string>, integrationKey: string): string {
-  const keys = Object.keys(payload)
-    .filter((k) => k.toLowerCase() !== "hash")
-    .sort();
-  const joined = keys.map((k) => payload[k]).join("") + integrationKey;
-  return createHash("sha512").update(joined).digest("hex").toUpperCase();
-}
-
 export async function addonInitiateRoute(request: Request): Promise<Response> {
   if (request.method !== "POST") return json({ error: "Method not allowed", code: "method" }, 405);
   const user = await readCurrentUser(request);
@@ -592,6 +587,7 @@ export async function addonInitiateRoute(request: Request): Promise<Response> {
     addonType: parsed.data.addonType,
     amountAed,
     amountUsd,
+    amount: paynowAmount,
     currency: "USD",
     status: "pending",
     createdAt: Date.now(),
@@ -648,6 +644,14 @@ export async function addonInitiateRoute(request: Request): Promise<Response> {
     if (parsedResponse.status?.toLowerCase() !== "ok" || !parsedResponse.browserurl) {
       return json({ ...base, ok: false, redirectUrl: null, error: "Could not start PayNow checkout. Please try again or contact support@cvgulfpro.com." }, 502);
     }
+    if (!verifyPaynowFieldsHash(parsedResponse, integrationKey)) {
+      return json({ ...base, ok: false, redirectUrl: null, error: "PayNow initiation could not be verified.", code: "invalid_initiation_hash" }, 502);
+    }
+    if (parsedResponse.pollurl) {
+      order.pollUrl = parsedResponse.pollurl;
+      addonOrders.set(reference, order);
+      await redisSetJson(`addon_order:${reference}`, order, 60 * 60 * 24 * 7).catch(() => undefined);
+    }
     return json({
       ...base,
       redirectUrl: parsedResponse.browserurl,
@@ -662,7 +666,8 @@ export async function addonInitiateRoute(request: Request): Promise<Response> {
 const AddonWebhookSchema = z.object({
   reference: z.string().min(4),
   status: z.string().min(2),
-  amount: z.string().optional(),
+  amount: z.string().min(1),
+  currency: z.string().optional(),
   eventId: z.string().optional(),
   hash: z.string().min(16),
 });
@@ -685,31 +690,40 @@ export async function addonWebhookRoute(request: Request): Promise<Response> {
     return json({ error: "Invalid webhook payload", code: "validation_error" }, 400);
   }
 
-  const expected = paynowWebhookSignature(rawPayload, integrationKey);
-  const provided = parsed.data.hash.toUpperCase();
-  const a = Buffer.from(expected);
-  const b = Buffer.from(provided);
-  if (a.length !== b.length || !timingSafeEqual(a, b)) {
+  if (!verifyPaynowFieldsHash(rawPayload, integrationKey)) {
     return json({ error: "Invalid webhook signature", code: "invalid_signature" }, 403);
-  }
-
-  const eventId = parsed.data.eventId || `${parsed.data.reference}:${parsed.data.status}`;
-  const claimed = await claimWebhookIdempotency(eventId);
-  if (!claimed) {
-    return json({ ok: true, idempotentDuplicate: true });
   }
 
   const order =
     addonOrders.get(parsed.data.reference) ||
     (await redisGetJson<PendingAddonOrder>(`addon_order:${parsed.data.reference}`).catch(() => null));
   if (!order) {
-    return json({ error: "Order not found", code: "not_found" }, 404);
+    return json({ error: "Order not found", code: "unknown_reference" }, 404);
+  }
+
+  if (normalizeAmount(parsed.data.amount) !== normalizeAmount(order.amount || order.amountUsd || 0)) {
+    return json({ error: "Payment amount does not match the stored order.", code: "amount_mismatch" }, 409);
+  }
+  if (rawPayload.currency && rawPayload.currency.toUpperCase() !== order.currency) {
+    return json({ error: "Payment currency does not match the stored order.", code: "currency_mismatch" }, 409);
+  }
+
+  if (order.status === "paid") {
+    return json({ ok: true, unlocked: order.addonType, idempotentDuplicate: true });
   }
 
   const normalizedStatus = parsed.data.status.toLowerCase();
-  if (normalizedStatus === "paid" || normalizedStatus === "awaiting delivery" || normalizedStatus === "delivered") {
+  if (isPaidStatus(normalizedStatus)) {
+    if (!order.pollUrl) {
+      return json({ error: "Payment could not be verified with PayNow.", code: "poll_unverified" }, 409);
+    }
+    const polled = await pollPaynowStatus(order.pollUrl, integrationKey);
+    if (!polled || !isPaidStatus(polled.status) || (polled.reference && polled.reference !== order.reference) || (polled.amount && normalizeAmount(polled.amount) !== normalizeAmount(order.amount))) {
+      return json({ error: "PayNow poll verification failed.", code: "poll_unverified" }, 409);
+    }
     order.status = "paid";
     addonOrders.set(order.reference, order);
+    await redisSetJson(`addon_order:${order.reference}`, order, 60 * 60 * 24 * 7).catch(() => undefined);
     const config = await getPlanConfig();
     if (order.addonType === "extra_mock_interview") {
       await unlockExtraMockInterview(order.userId, order.email);
@@ -718,6 +732,8 @@ export async function addonWebhookRoute(request: Request): Promise<Response> {
       recordCreditPackSale(order.amountUsd ? Number((order.amountUsd * config.aedPerUsd).toFixed(2)) : order.amountAed);
     }
     logUsageEvent({ userId: order.userId, resource: order.addonType, action: `webhook_paid:${order.reference}` });
+    const eventId = parsed.data.eventId || `${parsed.data.reference}:${parsed.data.status}`;
+    await claimWebhookIdempotency(eventId);
     return json({ ok: true, unlocked: order.addonType });
   }
 

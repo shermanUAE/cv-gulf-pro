@@ -34,6 +34,7 @@ function clearFlagEnv() {
   delete process.env.GLOBAL_DAILY_AI_BUDGET;
   delete process.env.PER_USER_DAILY_AI_BUDGET;
   delete process.env.PAYNOW_INTEGRATION_KEY;
+  delete process.env.PAYNOW_INTEGRATION_ID;
   delete process.env.ADMIN_EMAILS;
 }
 
@@ -171,10 +172,27 @@ describe("CV Gulf Pro Amendment — Section 14 Acceptance & Security Suite", () 
   });
 
   it("requires 9 AED payment for 2nd mock interview and unlocks ONLY via verified webhook signature (with idempotency)", async () => {
+    process.env.PAYNOW_INTEGRATION_ID = "12345";
     process.env.PAYNOW_INTEGRATION_KEY = "test-secret-key-123";
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("initiatetransaction")) {
+        const fields: Record<string, string> = { status: "Ok", browserurl: "https://paynow.example/browse", pollurl: "https://paynow.example/poll" };
+        fields.hash = createHash("sha512").update(fields.status + fields.browserurl + fields.pollurl + process.env.PAYNOW_INTEGRATION_KEY).digest("hex").toUpperCase();
+        return new Response(new URLSearchParams(fields).toString());
+      }
+      if (url.includes("/poll")) {
+        const fields: Record<string, string> = { reference: "poll", amount: "2.45", status: "Paid" };
+        const body = String(init?.body ?? "");
+        void body;
+        fields.hash = createHash("sha512").update(fields.reference + fields.amount + fields.status + process.env.PAYNOW_INTEGRATION_KEY).digest("hex").toUpperCase();
+        return new Response(new URLSearchParams(fields).toString());
+      }
+      return originalFetch(input, init);
+    }) as typeof fetch;
     const cookie = await createSignedUpCookie("interview@example.com");
 
-    // Create 9 AED add-on order
     const initRes = await addonInitiateRoute(
       new Request("https://www.cvgulfpro.com/api/payments/addon/initiate", {
         method: "POST",
@@ -185,22 +203,30 @@ describe("CV Gulf Pro Amendment — Section 14 Acceptance & Security Suite", () 
     expect(initRes.status).toBe(200);
     const { reference } = await initRes.json();
 
-    // Bad webhook signature rejected with 403
     const badRes = await addonWebhookRoute(
       new Request("https://www.cvgulfpro.com/api/payments/addon/webhook", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ reference, status: "Paid", hash: "BADHASH0000000000000000" }),
+        body: JSON.stringify({ reference, status: "Paid", amount: "2.45", hash: "BADHASH0000000000000000" }),
       }),
     );
     expect(badRes.status).toBe(403);
 
-    // Valid SHA-512 webhook signature unlocks once; duplicate is idempotent
-    const payload = { reference, status: "Paid" };
+    const payload = { reference, status: "Paid", amount: "2.45" };
     const hash = createHash("sha512")
-      .update(payload.reference + payload.status + process.env.PAYNOW_INTEGRATION_KEY)
+      .update(payload.reference + payload.status + payload.amount + process.env.PAYNOW_INTEGRATION_KEY)
       .digest("hex")
       .toUpperCase();
+
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/poll")) {
+        const fields: Record<string, string> = { reference, amount: "2.45", status: "Paid" };
+        fields.hash = createHash("sha512").update(fields.reference + fields.amount + fields.status + process.env.PAYNOW_INTEGRATION_KEY).digest("hex").toUpperCase();
+        return new Response(new URLSearchParams(fields).toString());
+      }
+      return originalFetch(input);
+    }) as typeof fetch;
 
     const goodRes = await addonWebhookRoute(
       new Request("https://www.cvgulfpro.com/api/payments/addon/webhook", {
@@ -222,6 +248,7 @@ describe("CV Gulf Pro Amendment — Section 14 Acceptance & Security Suite", () 
     );
     const dupBody = await dupRes.json();
     expect(dupBody.idempotentDuplicate).toBe(true);
+    globalThis.fetch = originalFetch;
   });
 
   it("rejects unauthenticated AI calls, missing/reused Turnstile tokens, and fails closed on Redis outage", async () => {

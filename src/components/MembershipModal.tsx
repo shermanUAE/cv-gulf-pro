@@ -1,6 +1,9 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
+import { DEFAULT_PLAN_CONFIG } from "../lib/plan-config";
 import type { SessionUser } from "../lib/session";
+
+const chargeLabel = `AED ${DEFAULT_PLAN_CONFIG.memberPriceAed} (charged as USD ${DEFAULT_PLAN_CONFIG.memberPriceUsd.toFixed(2)})`;
 
 const perks = [
   "Unlimited English and Arabic PDF and Word CV downloads",
@@ -36,12 +39,13 @@ export function MembershipModal({
       <div role="dialog" aria-modal="true" aria-labelledby="lifetime-title" className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-sand-50 p-8 text-center text-navy-900 shadow-2xl ring-1 ring-black/10" onClick={(event) => event.stopPropagation()}>
         <p className="text-[11px] font-semibold tracking-widest text-gold-700 uppercase">Once-off · no subscription</p>
         <h2 id="lifetime-title" className="font-display mt-3 text-4xl font-medium">49 AED Once-Off — Lifetime Access</h2>
+        <p className="mt-2 text-sm font-semibold text-navy-900">{chargeLabel}</p>
         <p className="mt-4 text-sm leading-relaxed text-navy-900/70">Pay once for life via PayNow. Unlimited downloads and member tools stay tied to your account.</p>
         <ul className="mx-auto mt-6 max-w-md space-y-2 text-start text-sm">
           {perks.map((item) => <li key={item} className="rounded-lg bg-white px-3 py-2 ring-1 ring-black/5">{item}</li>)}
         </ul>
         {user ? (
-          <p className="mt-5 text-sm">Signed in as <span className="font-semibold">{user.email}</span>. Complete 49 AED PayNow checkout to activate Lifetime Access.</p>
+          <p className="mt-5 text-sm">Signed in as <span className="font-semibold">{user.email}</span>. Complete {chargeLabel} PayNow checkout to activate Lifetime Access.</p>
         ) : (
           <div className="mt-5 space-y-3 text-start">
             <p className="text-center text-sm">Create an account, or log in, so your Lifetime Access is saved to you.</p>
@@ -54,11 +58,11 @@ export function MembershipModal({
             <input aria-label="Password" type="password" placeholder="Password" className="control" value={password} onChange={(event) => setPassword(event.target.value)} />
           </div>
         )}
-        <p className="mt-5 text-xs leading-relaxed text-navy-900/55">Secure 49 AED once-off PayNow checkout. Lifetime Access activates automatically upon verified payment confirmation.</p>
+        <p className="mt-5 text-xs leading-relaxed text-navy-900/55">Secure {chargeLabel} PayNow checkout. Lifetime Access activates automatically upon verified payment confirmation.</p>
         {error && <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-950 ring-1 ring-amber-200">{error}</p>}
         <div className="mt-6 flex flex-col gap-2">
           <button type="button" disabled={busy} className="rounded-xl bg-gold-600 px-6 py-3 text-sm font-semibold text-navy-950 disabled:opacity-60" onClick={() => onSubmit(user ? { mode: "unlock", name: user.name, email: user.email, password: "" } : { mode, name, email, password })}>
-            {busy ? "Starting PayNow checkout…" : user ? "Proceed to 49 AED PayNow Checkout" : mode === "signup" ? "Create account & proceed to PayNow" : "Log in & proceed to PayNow"}
+            {busy ? "Starting PayNow checkout…" : user ? `Proceed to ${chargeLabel} PayNow Checkout` : mode === "signup" ? "Create account & proceed to PayNow" : "Log in & proceed to PayNow"}
           </button>
           <button type="button" className="rounded-xl bg-white px-6 py-3 text-sm ring-1 ring-black/10" onClick={onClose}>Not now</button>
           <Link to="/support" className="text-xs font-semibold text-gold-700" onClick={onClose}>Questions about 49 AED Lifetime Access? Contact support@cvgulfpro.com</Link>

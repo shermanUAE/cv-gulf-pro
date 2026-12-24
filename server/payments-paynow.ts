@@ -1,16 +1,29 @@
-import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
 import { markAccountUnlockedByEmail, readCurrentUser } from "./auth.js";
 import { json } from "./http.js";
+import { getPlanConfig } from "./plan-config.js";
+import {
+  computePaynowHash,
+  isPaidStatus,
+  normalizeAmount,
+  pollPaynowStatus,
+  safeEqualHash,
+  verifyPaynowFieldsHash,
+} from "./paynow-verify.js";
 import { platformStatus } from "./status.js";
+
+export { computePaynowHash };
 
 export type PendingPayment = {
   reference: string;
+  userId: string;
   email: string;
   amount: string;
-  currency: "AED";
+  currency: "USD";
   status: "pending" | "paid" | "failed";
   createdAt: number;
   paidAt?: number;
+  pollUrl?: string;
 };
 
 const pendingPayments = new Map<string, PendingPayment>();
@@ -41,7 +54,7 @@ async function savePayment(record: PendingPayment) {
   }
 }
 
-async function loadPayment(reference: string): Promise<PendingPayment | null> {
+export async function loadPayment(reference: string): Promise<PendingPayment | null> {
   const local = pendingPayments.get(reference);
   if (local) return local;
   if (platformStatus().storageConfigured) {
@@ -57,27 +70,12 @@ async function loadPayment(reference: string): Promise<PendingPayment | null> {
   return null;
 }
 
-/** Standard PayNow SHA-512 hash over ordered field values + integration key. */
-export function computePaynowHash(fields: Record<string, string>, integrationKey: string): string {
-  let concat = "";
-  for (const [k, v] of Object.entries(fields)) {
-    if (k.toLowerCase() === "hash") continue;
-    concat += v;
-  }
-  concat += integrationKey;
-  return createHash("sha512").update(concat, "utf8").digest("hex").toUpperCase();
-}
-
-function safeEqual(a: string, b: string): boolean {
-  const left = Buffer.from(a.trim().toUpperCase());
-  const right = Buffer.from(b.trim().toUpperCase());
-  return left.length === right.length && timingSafeEqual(left, right);
+export function resetPaynowStoreForTests() {
+  pendingPayments.clear();
 }
 
 /**
  * POST /api/payments/paynow/initiate
- * Validates signed-in user, reads PAYNOW_INTEGRATION_ID & PAYNOW_INTEGRATION_KEY from env,
- * returns 503 if PayNow is not yet configured, or initiates a live 49 AED PayNow checkout session.
  */
 export async function paynowInitiateRoute(request: Request): Promise<Response> {
   if (request.method !== "POST") return json({ error: "Method not allowed", code: "method" }, 405);
@@ -97,12 +95,14 @@ export async function paynowInitiateRoute(request: Request): Promise<Response> {
       {
         configured: false,
         code: "paynow_not_configured",
-        error: "PayNow 49 AED checkout is ready for activation. Payment gateway credentials have not been configured on the server yet.",
+        error: "PayNow checkout is ready for activation. Payment gateway credentials have not been configured on the server yet.",
       },
       503,
     );
   }
 
+  const config = await getPlanConfig();
+  const amount = config.memberPriceUsd.toFixed(2);
   const origin = new URL(request.url).origin;
   const returnUrl = process.env.PAYNOW_RETURN_URL?.trim() || `${origin}/dashboard?payment=return`;
   const resultUrl = process.env.PAYNOW_RESULT_URL?.trim() || `${origin}/api/payments/paynow/webhook`;
@@ -111,8 +111,8 @@ export async function paynowInitiateRoute(request: Request): Promise<Response> {
   const fields: Record<string, string> = {
     id: integrationId,
     reference,
-    amount: "49.00",
-    additionalinfo: "CV Gulf Pro - 49 AED Once-Off Lifetime Access",
+    amount,
+    additionalinfo: `CV Gulf Pro - AED ${config.memberPriceAed} Lifetime Access (charged as USD ${amount})`,
     returnurl: returnUrl,
     resulturl: resultUrl,
     authemail: user.email,
@@ -122,9 +122,10 @@ export async function paynowInitiateRoute(request: Request): Promise<Response> {
 
   await savePayment({
     reference,
+    userId: user.id,
     email: user.email,
-    amount: "49.00",
-    currency: "AED",
+    amount,
+    currency: "USD",
     status: "pending",
     createdAt: Date.now(),
   });
@@ -149,11 +150,21 @@ export async function paynowInitiateRoute(request: Request): Promise<Response> {
         502,
       );
     }
+    if (!verifyPaynowFieldsHash(parsed, integrationKey)) {
+      return json({ configured: true, code: "invalid_initiation_hash", error: "PayNow initiation could not be verified." }, 502);
+    }
+    const record = await loadPayment(reference);
+    if (record && parsed.pollurl) {
+      record.pollUrl = parsed.pollurl;
+      await savePayment(record);
+    }
     return json({
       configured: true,
       reference,
-      amount: "49.00",
-      currency: "AED",
+      amount,
+      amountAed: config.memberPriceAed,
+      currency: "USD",
+      chargeLabel: `AED ${config.memberPriceAed} (charged as USD ${amount})`,
       redirectUrl: parsed.browserurl,
       pollUrl: parsed.pollurl || null,
     });
@@ -169,10 +180,34 @@ export async function paynowInitiateRoute(request: Request): Promise<Response> {
   }
 }
 
+async function parseWebhookFields(request: Request): Promise<{ rawText: string; fields: Record<string, string> } | Response> {
+  const rawText = await request.text();
+  const contentType = request.headers.get("content-type") ?? "";
+  if (contentType.includes("application/json")) {
+    try {
+      const obj = JSON.parse(rawText) as Record<string, unknown>;
+      const fields: Record<string, string> = {};
+      for (const [k, v] of Object.entries(obj)) fields[k] = String(v ?? "");
+      return { rawText, fields };
+    } catch {
+      return json({ error: "Invalid JSON payload.", code: "invalid" }, 400);
+    }
+  }
+  return { rawText, fields: Object.fromEntries(new URLSearchParams(rawText).entries()) };
+}
+
+function verifyWebhookSignature(request: Request, rawText: string, fields: Record<string, string>, integrationKey: string | undefined, webhookSecret: string | undefined): boolean {
+  if (integrationKey && fields.hash && verifyPaynowFieldsHash(fields, integrationKey)) return true;
+  const hmacHeader = request.headers.get("x-paynow-signature")?.trim();
+  if (webhookSecret && hmacHeader) {
+    const expectedHmac = createHmac("sha256", webhookSecret).update(rawText).digest("hex");
+    return safeEqualHash(hmacHeader, expectedHmac);
+  }
+  return false;
+}
+
 /**
  * POST /api/payments/paynow/webhook
- * Verifies PayNow SHA-512 hash (or optional HMAC webhook secret) and marks the user's account unlocked=true
- * ONLY when status is Paid.
  */
 export async function paynowWebhookRoute(request: Request): Promise<Response> {
   if (request.method !== "POST") return json({ error: "Method not allowed", code: "method" }, 405);
@@ -183,32 +218,11 @@ export async function paynowWebhookRoute(request: Request): Promise<Response> {
     return json({ error: "PayNow webhook is not configured.", code: "paynow_not_configured" }, 503);
   }
 
-  const rawText = await request.text();
-  const contentType = request.headers.get("content-type") ?? "";
-  let fields: Record<string, string> = {};
-  if (contentType.includes("application/json")) {
-    try {
-      const obj = JSON.parse(rawText) as Record<string, unknown>;
-      for (const [k, v] of Object.entries(obj)) fields[k] = String(v ?? "");
-    } catch {
-      return json({ error: "Invalid JSON payload.", code: "invalid" }, 400);
-    }
-  } else {
-    fields = Object.fromEntries(new URLSearchParams(rawText).entries());
-  }
+  const parsedBody = await parseWebhookFields(request);
+  if (parsedBody instanceof Response) return parsedBody;
+  const { rawText, fields } = parsedBody;
 
-  // Verify signature: either PayNow SHA-512 hash field or x-paynow-signature HMAC-SHA256
-  let verified = false;
-  if (integrationKey && fields.hash) {
-    const expected = computePaynowHash(fields, integrationKey);
-    verified = safeEqual(fields.hash, expected);
-  }
-  const hmacHeader = request.headers.get("x-paynow-signature")?.trim();
-  if (!verified && webhookSecret && hmacHeader) {
-    const expectedHmac = createHmac("sha256", webhookSecret).update(rawText).digest("hex");
-    verified = safeEqual(hmacHeader, expectedHmac);
-  }
-  if (!verified) {
+  if (!verifyWebhookSignature(request, rawText, fields, integrationKey, webhookSecret)) {
     return json({ error: "Invalid PayNow signature.", code: "invalid_signature" }, 403);
   }
 
@@ -217,23 +231,59 @@ export async function paynowWebhookRoute(request: Request): Promise<Response> {
   if (!reference) return json({ error: "Missing payment reference.", code: "invalid" }, 400);
 
   const record = await loadPayment(reference);
-  const email = (record?.email || fields.authemail || fields.email || "").trim().toLowerCase();
-
-  if (status === "paid" || status === "awaiting delivery" || status === "delivered") {
-    if (record) {
-      record.status = "paid";
-      record.paidAt = Date.now();
-      await savePayment(record);
-    }
-    if (email) {
-      await markAccountUnlockedByEmail(email, reference);
-    }
-    return json({ ok: true, reference, unlocked: Boolean(email) });
+  if (!record) {
+    return json({ error: "Unknown payment reference.", code: "unknown_reference", unlocked: false }, 404);
   }
 
-  if (record && (status === "cancelled" || status === "failed" || status === "disputed")) {
+  if (fields.amount && normalizeAmount(fields.amount) !== normalizeAmount(record.amount)) {
+    return json({ error: "Payment amount does not match the stored order.", code: "amount_mismatch", unlocked: false }, 409);
+  }
+  if (fields.currency && fields.currency.toUpperCase() !== record.currency) {
+    return json({ error: "Payment currency does not match the stored order.", code: "currency_mismatch", unlocked: false }, 409);
+  }
+
+  if (record.status === "paid") {
+    return json({ ok: true, reference, unlocked: true, idempotentDuplicate: true });
+  }
+
+  if (isPaidStatus(status)) {
+    if (!integrationKey || !record.pollUrl) {
+      return json({ error: "Payment could not be verified with PayNow.", code: "poll_unverified", unlocked: false }, 409);
+    }
+    const polled = await pollPaynowStatus(record.pollUrl, integrationKey);
+    if (!polled || !isPaidStatus(polled.status) || (polled.reference && polled.reference !== record.reference) || (polled.amount && normalizeAmount(polled.amount) !== normalizeAmount(record.amount))) {
+      return json({ error: "PayNow poll verification failed.", code: "poll_unverified", unlocked: false }, 409);
+    }
+    record.status = "paid";
+    record.paidAt = Date.now();
+    await savePayment(record);
+    await markAccountUnlockedByEmail(record.email, reference);
+    return json({ ok: true, reference, unlocked: true });
+  }
+
+  if (status === "cancelled" || status === "failed" || status === "disputed") {
     record.status = "failed";
     await savePayment(record);
   }
   return json({ ok: true, reference, status, unlocked: false });
+}
+
+export async function paynowStatusRoute(request: Request): Promise<Response> {
+  if (request.method !== "GET" && request.method !== "HEAD") return json({ error: "Method not allowed", code: "method" }, 405);
+  const user = await readCurrentUser(request);
+  if (!user) return json({ error: "Sign in to check payment status.", code: "unauthorized" }, 401);
+  const url = new URL(request.url);
+  const reference = (url.searchParams.get("reference") || url.searchParams.get("order") || "").trim();
+  if (!reference) return json({ error: "Payment reference required.", code: "invalid" }, 400);
+  const record = await loadPayment(reference);
+  if (!record || record.userId !== user.id) {
+    return json({ status: "failed", unlocked: false, error: "Payment record not found." }, 404);
+  }
+  return json({
+    reference: record.reference,
+    status: record.status,
+    amount: record.amount,
+    currency: record.currency,
+    unlocked: record.status === "paid",
+  });
 }
