@@ -1,5 +1,6 @@
-import { createHmac, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
+import { sendTransactionalEmail } from "./email.js";
 import { json } from "./http.js";
 import { platformStatus } from "./status.js";
 import { getSigningSecret, isProductionRuntime, SigningSecretError } from "./secret.js";
@@ -15,12 +16,16 @@ export type Account = {
   salt: string;
   passwordHash: string;
   unlocked: boolean;
+  emailVerified: boolean;
   paymentReference?: string;
 };
 
-export type PublicUser = { id: string; email: string; name: string; unlocked: boolean };
+export type PublicUser = { id: string; email: string; name: string; unlocked: boolean; emailVerified: boolean };
 
 const memory = new Map<string, Account>();
+const memoryById = new Map<string, Account>();
+const verifyTokens = new Map<string, { accountId: string; email: string; expiresAt: number }>();
+const VERIFY_TTL_MS = 24 * 60 * 60 * 1000;
 
 const SignupInput = z.object({
   name: z.string().trim().min(2).max(80),
@@ -90,8 +95,41 @@ function passwordMatches(password: string, account: Account) {
 }
 
 function publicUser(account: Account): PublicUser {
-  return { id: account.id, email: account.email, name: account.name, unlocked: account.unlocked };
+  return {
+    id: account.id,
+    email: account.email,
+    name: account.name,
+    unlocked: Boolean(account.emailVerified && account.unlocked),
+    emailVerified: Boolean(account.emailVerified),
+  };
 }
+
+function hashToken(token: string) {
+  return createHash("sha256").update(token).digest("hex");
+}
+
+async function issueVerificationToken(account: Account, origin: string) {
+  const token = randomBytes(24).toString("base64url");
+  const record = { accountId: account.id, email: account.email, expiresAt: Date.now() + VERIFY_TTL_MS };
+  verifyTokens.set(hashToken(token), record);
+  if (platformStatus().storageConfigured) {
+    await redis(["SET", `cvgulf:verify:${hashToken(token)}`, JSON.stringify(record), "EX", Math.ceil(VERIFY_TTL_MS / 1000)]);
+  }
+  const link = `${origin}/api/auth/verify?token=${encodeURIComponent(token)}`;
+  await sendTransactionalEmail({
+    to: account.email,
+    subject: "Verify your CV Gulf Pro email",
+    text: `Confirm this email address to use checkout and membership on CV Gulf Pro.\n\n${link}\n\nThis link expires in 24 hours and can be used once.`,
+  });
+  return token;
+}
+
+export function peekVerificationTokenForTests(email: string): string | null {
+  void email;
+  return lastIssuedVerifyToken;
+}
+
+let lastIssuedVerifyToken: string | null = null;
 
 function cookiePair(name: string, value: string, request: Request, maxAge: number) {
   const secure = new URL(request.url).protocol === "https:";
@@ -123,7 +161,7 @@ function authResponse(request: Request, account: Account | null, status: number,
   return new Response(JSON.stringify(body), { status, headers });
 }
 
-async function redis(command: string[]): Promise<{ ok: true; result: unknown } | { ok: false }> {
+async function redis(command: (string | number)[]): Promise<{ ok: true; result: unknown } | { ok: false }> {
   const url = process.env.UPSTASH_REDIS_REST_URL?.replace(/\/$/, "");
   const token = process.env.UPSTASH_REDIS_REST_TOKEN;
   if (!url || !token) return { ok: false };
@@ -168,7 +206,11 @@ async function readStored(email: string) {
     if (typeof raw !== "string" || !raw) return redisRequired() ? null : memory.get(email) ?? null;
     try {
       const account = JSON.parse(raw) as Account;
-      if (account.email) memory.set(account.email, account);
+      if (account.email) {
+        if (account.emailVerified === undefined) account.emailVerified = false;
+        memory.set(account.email, account);
+        memoryById.set(account.id, account);
+      }
       return account;
     } catch {
       return null;
@@ -187,22 +229,51 @@ async function saveStored(account: Account) {
   } else if (redisRequired()) {
     throw new AccountStoreError("Account storage requires Redis in production.");
   }
-  if (!redisRequired() || platformStatus().storageConfigured) memory.set(account.email, account);
+  if (!redisRequired() || platformStatus().storageConfigured) {
+    memory.set(account.email, account);
+    memoryById.set(account.id, account);
+  }
+  if (platformStatus().storageConfigured) {
+    await redis(["SET", `cvgulf:account:${account.id}`, JSON.stringify(account)]);
+  }
 }
 
 /**
  * Called ONLY by a verified server-side payment webhook (e.g. PayNow Paid callback)
  * to permanently mark a user's account as Lifetime Access unlocked.
  */
-export async function markAccountUnlockedByEmail(email: string, paymentReference: string): Promise<boolean> {
-  const normalized = email.trim().toLowerCase();
-  const existing = await readStored(normalized);
+export async function markAccountUnlockedById(accountId: string, paymentReference: string): Promise<boolean> {
+  const existing = memoryById.get(accountId) ?? (await readStoredById(accountId));
   if (existing) {
     existing.unlocked = true;
     existing.paymentReference = paymentReference;
     await saveStored(existing);
+    if (platformStatus().storageConfigured) {
+      await redis(["SET", `cvgulf:entitlement:id:${accountId}`, JSON.stringify({ unlocked: true, paymentReference, unlockedAt: Date.now() })]);
+    }
     return true;
   }
+  if (platformStatus().storageConfigured) {
+    const saved = await redis(["SET", `cvgulf:entitlement:id:${accountId}`, JSON.stringify({ unlocked: true, paymentReference, unlockedAt: Date.now() })]);
+    if (!saved.ok && redisRequired()) throw new AccountStoreError("Account storage is unavailable. Please try again shortly.");
+  } else if (redisRequired()) {
+    throw new AccountStoreError("Account storage requires Redis in production.");
+  } else {
+    pendingEntitlements.set(accountId, { unlocked: true, paymentReference });
+  }
+  return true;
+}
+
+const pendingEntitlements = new Map<string, { unlocked: boolean; paymentReference: string }>();
+const pendingEmailEntitlements = new Map<string, { unlocked: boolean; paymentReference: string }>();
+
+export async function markAccountUnlockedByEmail(email: string, paymentReference: string): Promise<boolean> {
+  const normalized = email.trim().toLowerCase();
+  const existing = await readStored(normalized);
+  if (existing) {
+    return markAccountUnlockedById(existing.id, paymentReference);
+  }
+  pendingEmailEntitlements.set(normalized, { unlocked: true, paymentReference });
   if (platformStatus().storageConfigured) {
     const saved = await redis(["SET", `cvgulf:entitlement:${normalized}`, JSON.stringify({ unlocked: true, paymentReference, unlockedAt: Date.now() })]);
     if (!saved.ok && redisRequired()) throw new AccountStoreError("Account storage is unavailable. Please try again shortly.");
@@ -212,10 +283,36 @@ export async function markAccountUnlockedByEmail(email: string, paymentReference
   return true;
 }
 
-export async function hasVerifiedEntitlement(email: string): Promise<boolean> {
+async function readStoredById(accountId: string) {
+  const local = memoryById.get(accountId);
+  if (local && !isProductionRuntime()) return local;
+  if (platformStatus().storageConfigured) {
+    const reply = await redis(["GET", `cvgulf:account:${accountId}`]);
+    if (!reply.ok) {
+      if (redisRequired()) throw new AccountStoreError("Account storage is unavailable. Please try again shortly.");
+      return local ?? null;
+    }
+    if (typeof reply.result === "string" && reply.result) {
+      try {
+        const account = JSON.parse(reply.result) as Account;
+        memory.set(account.email, account);
+        memoryById.set(account.id, account);
+        return account;
+      } catch {
+        return null;
+      }
+    }
+  }
+  return local ?? null;
+}
+
+export async function hasVerifiedEntitlement(email: string, accountId?: string): Promise<boolean> {
   const normalized = email.trim().toLowerCase();
-  const stored = await readStored(normalized);
+  const stored = accountId ? (await readStoredById(accountId)) ?? (await readStored(normalized)) : await readStored(normalized);
+  if (stored && !stored.emailVerified) return false;
   if (stored?.unlocked) return true;
+  if (accountId && pendingEntitlements.get(accountId)?.unlocked) return Boolean(stored?.emailVerified);
+  if (stored?.emailVerified && pendingEmailEntitlements.get(normalized)?.unlocked) return true;
   if (platformStatus().storageConfigured) {
     const reply = await redis(["GET", `cvgulf:entitlement:${normalized}`]);
     if (!reply.ok && redisRequired()) throw new AccountStoreError("Account storage is unavailable. Please try again shortly.");
@@ -241,17 +338,17 @@ export async function readCurrentUser(request: Request): Promise<PublicUser | nu
   const session = sessionUser(request);
   if (!session) return null;
   const stored = await readAccount(request, session.email);
-  const entitled = await hasVerifiedEntitlement(session.email);
+  const entitled = stored?.emailVerified ? await hasVerifiedEntitlement(session.email, stored.id) : false;
   return stored
-    ? { ...publicUser(stored), unlocked: stored.unlocked || entitled || session.unlocked }
-    : { ...session, unlocked: session.unlocked || entitled };
+    ? { ...publicUser(stored), unlocked: Boolean(stored.emailVerified && (stored.unlocked || entitled)) }
+    : { ...session, unlocked: false, emailVerified: Boolean(session.emailVerified) };
 }
 
 function sessionUser(request: Request): PublicUser | null {
   const token = cookiesOf(request).get(SESSION);
   const session = readSigned<PublicUser & { exp?: number }>(token);
   if (!session?.email || !session.exp || session.exp < Date.now()) return null;
-  return { id: session.id, email: session.email, name: session.name, unlocked: Boolean(session.unlocked) };
+  return { id: session.id, email: session.email, name: session.name, unlocked: Boolean(session.unlocked), emailVerified: Boolean((session as PublicUser).emailVerified) };
 }
 
 async function readAccount(request: Request, email: string) {
@@ -269,9 +366,29 @@ async function bodyOf(request: Request) {
 
 export function resetAuthStoreForTests() {
   memory.clear();
+  memoryById.clear();
+  verifyTokens.clear();
+  pendingEntitlements.clear();
+  pendingEmailEntitlements.clear();
+  lastIssuedVerifyToken = null;
 }
 
-export async function authRoute(request: Request, action: "signup" | "login" | "logout" | "me" | "unlock") {
+export async function expireVerificationTokenForTests(token: string) {
+  const hashed = hashToken(token);
+  const record = verifyTokens.get(hashed);
+  if (record) record.expiresAt = Date.now() - 1000;
+}
+
+export async function markEmailVerifiedForTests(email: string) {
+  const account = await readStored(email.trim().toLowerCase());
+  if (!account) return;
+  account.emailVerified = true;
+  const pending = pendingEmailEntitlements.get(account.email) || pendingEntitlements.get(account.id);
+  if (pending?.unlocked) account.unlocked = true;
+  await saveStored(account);
+}
+
+export async function authRoute(request: Request, action: "signup" | "login" | "logout" | "me" | "unlock" | "verify" | "resend-verification") {
   try {
     getSigningSecret();
     return await authRouteInner(request, action);
@@ -282,26 +399,82 @@ export async function authRoute(request: Request, action: "signup" | "login" | "
   }
 }
 
-async function authRouteInner(request: Request, action: "signup" | "login" | "logout" | "me" | "unlock") {
+async function consumeVerificationToken(token: string) {
+  const hashed = hashToken(token);
+  let record = verifyTokens.get(hashed) ?? null;
+  if (!record && platformStatus().storageConfigured) {
+    const reply = await redis(["GET", `cvgulf:verify:${hashed}`]);
+    if (reply.ok && typeof reply.result === "string" && reply.result) {
+      try {
+        record = JSON.parse(reply.result) as { accountId: string; email: string; expiresAt: number };
+      } catch {
+        record = null;
+      }
+    }
+  }
+  if (!record) return null;
+  verifyTokens.delete(hashed);
+  if (platformStatus().storageConfigured) await redis(["DEL", `cvgulf:verify:${hashed}`]);
+  if (record.expiresAt < Date.now()) return null;
+  return record;
+}
+
+async function authRouteInner(request: Request, action: "signup" | "login" | "logout" | "me" | "unlock" | "verify" | "resend-verification") {
+  if (action === "verify") {
+    if (request.method !== "GET" && request.method !== "POST") return json({ error: "Method not allowed", code: "method" }, 405);
+    const url = new URL(request.url);
+    let token = url.searchParams.get("token")?.trim() || "";
+    if (!token && request.method === "POST") {
+      const raw = await bodyOf(request);
+      token = typeof raw === "object" && raw && "token" in raw ? String((raw as { token?: string }).token ?? "") : "";
+    }
+    if (!token) return json({ error: "Verification token is required.", code: "invalid" }, 400);
+    const record = await consumeVerificationToken(token);
+    if (!record) return json({ error: "This verification link is invalid or has expired.", code: "invalid_token" }, 400);
+    const account = (await readStoredById(record.accountId)) ?? (await readStored(record.email));
+    if (!account) return json({ error: "This verification link is invalid or has expired.", code: "invalid_token" }, 400);
+    account.emailVerified = true;
+    const pending = pendingEmailEntitlements.get(account.email) || pendingEntitlements.get(account.id);
+    if (pending?.unlocked) {
+      account.unlocked = true;
+      account.paymentReference = pending.paymentReference;
+    }
+    await saveStored(account);
+    return authResponse(request, account, 200, { user: publicUser(account), verified: true });
+  }
   if (action === "me") {
     if (request.method !== "GET" && request.method !== "HEAD") return json({ error: "Method not allowed", code: "method" }, 405);
     const session = sessionUser(request);
     if (!session) return json({ user: null });
     const stored = await readAccount(request, session.email);
-    const entitled = await hasVerifiedEntitlement(session.email);
+    const entitled = stored?.emailVerified ? await hasVerifiedEntitlement(session.email, stored.id) : false;
     const user = stored
-      ? { ...publicUser(stored), unlocked: stored.unlocked || entitled || session.unlocked }
-      : { ...session, unlocked: session.unlocked || entitled };
+      ? { ...publicUser(stored), unlocked: Boolean(stored.emailVerified && (stored.unlocked || entitled)) }
+      : { ...session, unlocked: false, emailVerified: Boolean(session.emailVerified) };
     return json({ user });
   }
   if (request.method !== "POST") return json({ error: "Method not allowed", code: "method" }, 405);
   if (action === "logout") return authResponse(request, null, 200, { user: null }, true);
 
+  if (action === "resend-verification") {
+    const session = sessionUser(request);
+    if (!session) return json({ error: "Sign in to resend the verification email.", code: "unauthorized" }, 401);
+    const account = await readAccount(request, session.email);
+    if (!account) return json({ error: "Sign in to resend the verification email.", code: "unauthorized" }, 401);
+    if (account.emailVerified) return json({ ok: true, alreadyVerified: true });
+    lastIssuedVerifyToken = await issueVerificationToken(account, new URL(request.url).origin);
+    return json({ ok: true, message: "If this account still needs verification, a new email has been sent." });
+  }
+
   if (action === "unlock") {
     const session = sessionUser(request);
     if (!session) return json({ error: "Sign in so lifetime access can be verified on your account.", code: "unauthorized" }, 401);
+    const current = await readAccount(request, session.email);
+    if (!current?.emailVerified) {
+      return json({ error: "Verify your email before claiming membership access.", code: "email_unverified" }, 403);
+    }
 
-    const entitled = await hasVerifiedEntitlement(session.email);
+    const entitled = await hasVerifiedEntitlement(session.email, current.id);
     if (entitled) {
       const account = (await readAccount(request, session.email)) ?? { ...session, salt: "", passwordHash: "", unlocked: true };
       account.unlocked = true;
@@ -333,10 +506,10 @@ async function authRouteInner(request: Request, action: "signup" | "login" | "lo
     const email = parsed.data.email.toLowerCase();
     if (await readAccount(request, email)) return json({ error: "An account with that email already exists. Log in instead.", code: "invalid" }, 409);
     const { salt, passwordHash } = hashPassword(parsed.data.password);
-    const entitled = await hasVerifiedEntitlement(email);
-    const account: Account = { id: randomBytes(12).toString("base64url"), email, name: parsed.data.name, salt, passwordHash, unlocked: entitled };
+    const account: Account = { id: randomBytes(12).toString("base64url"), email, name: parsed.data.name, salt, passwordHash, unlocked: false, emailVerified: false };
     await saveStored(account);
-    return authResponse(request, account, 201, { user: publicUser(account) });
+    lastIssuedVerifyToken = await issueVerificationToken(account, new URL(request.url).origin);
+    return authResponse(request, account, 201, { user: publicUser(account), verificationRequired: true });
   }
 
   const parsed = LoginInput.safeParse(raw);
@@ -346,7 +519,7 @@ async function authRouteInner(request: Request, action: "signup" | "login" | "lo
   if (!account || !passwordMatches(parsed.data.password, account)) {
     return json({ error: "That email and password do not match an account.", code: "unauthorized" }, 401);
   }
-  const entitled = await hasVerifiedEntitlement(email);
+  const entitled = account.emailVerified ? await hasVerifiedEntitlement(email, account.id) : false;
   if (entitled && !account.unlocked) {
     account.unlocked = true;
     await saveStored(account);

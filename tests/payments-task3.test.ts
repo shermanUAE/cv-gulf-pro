@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { resetAuthStoreForTests } from "../server/auth.js";
+import { markEmailVerifiedForTests, resetAuthStoreForTests } from "../server/auth.js";
 import { computePaynowHash, resetPaynowStoreForTests } from "../server/payments-paynow.js";
 import { resetRateLimitMemoryForTests } from "../server/ratelimit.js";
 import { route } from "../server/router.js";
@@ -18,6 +18,8 @@ async function signup(email: string) {
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ name: "Pay Member", email, password: "harbor-49-ok" }),
   }));
+  const emailAddress = email;
+  await markEmailVerifiedForTests(emailAddress);
   return cookies(res);
 }
 

@@ -557,6 +557,7 @@ export async function addonInitiateRoute(request: Request): Promise<Response> {
   if (request.method !== "POST") return json({ error: "Method not allowed", code: "method" }, 405);
   const user = await readCurrentUser(request);
   if (!user) return json({ error: "Please log in first.", code: "unauthorized" }, 401);
+  if (!user.emailVerified) return json({ error: "Verify your email before starting checkout.", code: "email_unverified" }, 403);
 
   let body: unknown;
   try {

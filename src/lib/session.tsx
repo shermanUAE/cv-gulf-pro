@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 
-export type SessionUser = { id: string; email: string; name: string; unlocked: boolean };
+export type SessionUser = { id: string; email: string; name: string; unlocked: boolean; emailVerified?: boolean };
 
 type AuthApi = {
   user: SessionUser | null;

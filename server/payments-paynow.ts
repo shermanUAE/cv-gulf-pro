@@ -1,5 +1,5 @@
 import { createHmac, randomBytes } from "node:crypto";
-import { markAccountUnlockedByEmail, readCurrentUser } from "./auth.js";
+import { markAccountUnlockedById, readCurrentUser } from "./auth.js";
 import { json } from "./http.js";
 import { getPlanConfig } from "./plan-config.js";
 import {
@@ -83,6 +83,9 @@ export async function paynowInitiateRoute(request: Request): Promise<Response> {
   const user = await readCurrentUser(request);
   if (!user) {
     return json({ error: "Sign in or create an account before starting checkout.", code: "unauthorized" }, 401);
+  }
+  if (!user.emailVerified) {
+    return json({ error: "Verify your email before starting checkout.", code: "email_unverified" }, 403);
   }
   if (user.unlocked) {
     return json({ alreadyUnlocked: true, unlocked: true, message: "Lifetime Access is already active on this account." }, 200);
@@ -257,7 +260,7 @@ export async function paynowWebhookRoute(request: Request): Promise<Response> {
     record.status = "paid";
     record.paidAt = Date.now();
     await savePayment(record);
-    await markAccountUnlockedByEmail(record.email, reference);
+    await markAccountUnlockedById(record.userId, reference);
     return json({ ok: true, reference, unlocked: true });
   }
 

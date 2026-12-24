@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { markAccountUnlockedByEmail, resetAuthStoreForTests } from "../server/auth.js";
+import { markAccountUnlockedByEmail, markEmailVerifiedForTests, resetAuthStoreForTests } from "../server/auth.js";
 import { setGrokJsonForTests } from "../server/grok.js";
 import {
   expireInterviewSessionForTests,
@@ -23,6 +23,7 @@ async function paidMember(email: string) {
   const jar = cookies(signup);
   const me = await route(new Request("https://www.cvgulfpro.com/api/auth/me", { headers: { cookie: jar } }));
   const user = ((await me.json()) as { user: { id: string; email: string } }).user;
+  await markEmailVerifiedForTests(email);
   await markAccountUnlockedByEmail(email, "TEST-UNLOCK");
   return { jar, user };
 }

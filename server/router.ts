@@ -177,9 +177,9 @@ export async function route(request: Request) {
     const { libraryRoute } = await import("./library.js");
     return libraryRoute(request);
   }
-  if (pathname === "/api/auth/signup" || pathname === "/api/auth/login" || pathname === "/api/auth/logout" || pathname === "/api/auth/me" || pathname === "/api/auth/unlock") {
+  if (pathname === "/api/auth/signup" || pathname === "/api/auth/login" || pathname === "/api/auth/logout" || pathname === "/api/auth/me" || pathname === "/api/auth/unlock" || pathname === "/api/auth/verify" || pathname === "/api/auth/resend-verification") {
     const { authRoute } = await import("./auth.js");
-    const action = pathname.slice("/api/auth/".length) as "signup" | "login" | "logout" | "me" | "unlock";
+    const action = pathname.slice("/api/auth/".length) as "signup" | "login" | "logout" | "me" | "unlock" | "verify" | "resend-verification";
     return authRoute(request, action);
   }
   if (pathname === "/api/payments/paynow/initiate") {

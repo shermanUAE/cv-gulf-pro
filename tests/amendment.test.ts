@@ -15,6 +15,7 @@ import { resetPlanConfigForTests } from "../server/plan-config.js";
 import { isDisposableEmail, platinumWaitlistRoute, resetWaitlistForTests } from "../server/platinum.js";
 import { containsPromptInjectionAttempt, filterAiOutput, wrapUntrustedUserData } from "../server/prompt-guard.js";
 import { resetRateLimitMemoryForTests, setRedisOutageForTests } from "../server/ratelimit.js";
+import { markEmailVerifiedForTests } from "../server/auth.js";
 import { route } from "../server/router.js";
 import {
   addonInitiateRoute,
@@ -46,6 +47,7 @@ async function createSignedUpCookie(email: string, name = "Test Member"): Promis
       body: JSON.stringify({ name, email, password: "StrongPassword123!" }),
     }),
   );
+  await markEmailVerifiedForTests(email);
   const setCookie = res.headers.get("set-cookie") || "";
   return setCookie
     .split(/,(?=\s*cvgulf_)/)

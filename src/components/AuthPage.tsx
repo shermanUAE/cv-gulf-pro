@@ -18,7 +18,26 @@ export function AuthPage() {
   const [password, setPassword] = useState("");
   const [termsAccepted, setTermsAccepted] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const verifyToken = new URLSearchParams(search).get("token") ?? "";
+
+  async function verifyFromLink() {
+    if (!verifyToken) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const response = await fetch(`/api/auth/verify?token=${encodeURIComponent(verifyToken)}`, { credentials: "include" });
+      const payload = (await response.json().catch(() => ({}))) as { error?: string };
+      if (!response.ok) throw new Error(payload.error || "This verification link is invalid or has expired.");
+      await auth.refresh();
+      setNotice("Your email is verified. You can continue to checkout.");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -34,6 +53,8 @@ export function AuthPage() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ termsVersion: TERMS_VERSION }),
         }).catch(() => undefined);
+        setNotice("Check your email for a verification link. Checkout stays locked until the email is verified.");
+        return;
       }
       else await auth.login({ email, password });
       navigate(next);
@@ -73,6 +94,11 @@ export function AuthPage() {
             </label>
           )}
           {error && <p className="mt-4 text-sm text-red-800">{error}</p>}
+          {notice && <p className="mt-4 text-sm text-navy-900/80">{notice}</p>}
+          {verifyToken && <button type="button" disabled={busy} className="mt-4 w-full rounded-xl bg-gold-600 py-3 text-sm font-semibold text-navy-950" onClick={() => void verifyFromLink()}>Verify email</button>}
+          {auth.user && !auth.user.emailVerified && (
+            <button type="button" className="mt-3 w-full rounded-xl bg-white py-3 text-sm font-semibold ring-1 ring-black/10" onClick={() => void fetch("/api/auth/resend-verification", { method: "POST", credentials: "include" }).then(() => setNotice("If this account still needs verification, a new email has been sent."))}>Resend verification email</button>
+          )}
           <button type="submit" disabled={busy} className="mt-6 w-full rounded-xl bg-navy-900 py-3 text-sm font-semibold text-sand-50 disabled:opacity-60">{busy ? "Please wait…" : tab === "signup" ? "Create account" : "Log in"}</button>
           <p className="mt-4 text-center text-xs text-navy-900/50">Need help with a payment? <Link to="/support" className="font-semibold text-gold-700">Contact support</Link></p>
         </form>
