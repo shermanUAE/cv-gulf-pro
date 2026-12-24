@@ -2,6 +2,7 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypt
 import { z } from "zod";
 import { TERMS_VERSION } from "../src/lib/plan-config.js";
 import { readCurrentUser } from "./auth.js";
+import { getSigningSecret } from "./secret.js";
 import { getFeatureFlags } from "./feature-flags.js";
 import { json } from "./http.js";
 import { getPlanConfig } from "./plan-config.js";
@@ -83,13 +84,9 @@ const visitorDrafts = new Map<string, VisitorDraft>();
 
 const VISITOR_COOKIE = "cvgp_visitor";
 
-function signingSecret(): string {
-  return process.env.SESSION_SECRET?.trim() || process.env.AUTH_SECRET?.trim() || "cv-gulf-preview-auth-secret";
-}
-
 export function signToken(payload: object): string {
   const body = Buffer.from(JSON.stringify(payload)).toString("base64url");
-  const mac = createHmac("sha256", signingSecret()).update(body).digest("base64url");
+  const mac = createHmac("sha256", getSigningSecret()).update(body).digest("base64url");
   return `${body}.${mac}`;
 }
 
@@ -97,7 +94,13 @@ export function verifySignedToken<T>(token: string | undefined): T | null {
   if (!token) return null;
   const [body, mac] = token.split(".");
   if (!body || !mac) return null;
-  const expected = createHmac("sha256", signingSecret()).update(body).digest("base64url");
+  let secret: string;
+  try {
+    secret = getSigningSecret();
+  } catch {
+    return null;
+  }
+  const expected = createHmac("sha256", secret).update(body).digest("base64url");
   const a = Buffer.from(mac);
   const b = Buffer.from(expected);
   if (a.length !== b.length || !timingSafeEqual(a, b)) return null;

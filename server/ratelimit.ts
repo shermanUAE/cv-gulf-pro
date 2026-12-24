@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { Ratelimit } from "@upstash/ratelimit";
 import { Redis } from "@upstash/redis";
+import { getSigningSecret } from "./secret.js";
 
 export type RateLimitPurpose =
   | "free_cover_letter"
@@ -30,7 +31,7 @@ export function namespacedKey(purpose: string, id: string): string {
 }
 
 export function hashIdentifier(raw: string): string {
-  const salt = process.env.SESSION_SECRET?.trim() || "cvgp-hash-salt";
+  const salt = getSigningSecret();
   return createHash("sha256").update(`${salt}:${raw}`).digest("hex").slice(0, 32);
 }
 

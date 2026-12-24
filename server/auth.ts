@@ -2,6 +2,7 @@ import { createHmac, randomBytes, scryptSync, timingSafeEqual } from "node:crypt
 import { z } from "zod";
 import { json } from "./http.js";
 import { platformStatus } from "./status.js";
+import { getSigningSecret, isProductionRuntime, SigningSecretError } from "./secret.js";
 
 const SESSION = "cvgulf_session";
 const ACCOUNT = "cvgulf_account";
@@ -32,13 +33,17 @@ const LoginInput = z.object({
   password: z.string().min(1).max(72),
 });
 
-function secret() {
-  return process.env.SESSION_SECRET?.trim() || process.env.AUTH_SECRET?.trim() || "cv-gulf-preview-auth-secret";
+export class AccountStoreError extends Error {
+  readonly code = "account_store_unavailable";
+  constructor(message = "Account storage is unavailable. Please try again shortly.") {
+    super(message);
+    this.name = "AccountStoreError";
+  }
 }
 
 function sign(payload: object) {
   const body = Buffer.from(JSON.stringify(payload)).toString("base64url");
-  const mac = createHmac("sha256", secret()).update(body).digest("base64url");
+  const mac = createHmac("sha256", getSigningSecret()).update(body).digest("base64url");
   return `${body}.${mac}`;
 }
 
@@ -46,7 +51,13 @@ function readSigned<T>(token: string | undefined): T | null {
   if (!token) return null;
   const [body, mac] = token.split(".");
   if (!body || !mac) return null;
-  const expected = createHmac("sha256", secret()).update(body).digest("base64url");
+  let secret: string;
+  try {
+    secret = getSigningSecret();
+  } catch {
+    return null;
+  }
+  const expected = createHmac("sha256", secret).update(body).digest("base64url");
   const left = Buffer.from(mac);
   const right = Buffer.from(expected);
   if (left.length !== right.length || !timingSafeEqual(left, right)) return null;
@@ -87,21 +98,35 @@ function cookiePair(name: string, value: string, request: Request, maxAge: numbe
   return `${name}=${encodeURIComponent(value)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure ? "; Secure" : ""}`;
 }
 
+function redisRequired(): boolean {
+  return isProductionRuntime();
+}
+
+function authFailure(error: unknown): Response | null {
+  if (error instanceof SigningSecretError) {
+    return json({ error: error.message, code: error.code }, 503);
+  }
+  if (error instanceof AccountStoreError) {
+    return json({ error: error.message, code: error.code }, 503);
+  }
+  return null;
+}
+
 function authResponse(request: Request, account: Account | null, status: number, body: unknown, clearSession = false) {
   const headers = new Headers({ "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+  headers.append("set-cookie", cookiePair(ACCOUNT, "", request, 0));
   if (clearSession) headers.append("set-cookie", cookiePair(SESSION, "", request, 0));
   if (account) {
     const exp = Date.now() + MONTH * 1000;
     headers.append("set-cookie", cookiePair(SESSION, sign({ ...publicUser(account), exp }), request, MONTH));
-    headers.append("set-cookie", cookiePair(ACCOUNT, sign(account), request, MONTH));
   }
   return new Response(JSON.stringify(body), { status, headers });
 }
 
-async function redis(command: string[]) {
+async function redis(command: string[]): Promise<{ ok: true; result: unknown } | { ok: false }> {
   const url = process.env.UPSTASH_REDIS_REST_URL?.replace(/\/$/, "");
   const token = process.env.UPSTASH_REDIS_REST_TOKEN;
-  if (!url || !token) return null;
+  if (!url || !token) return { ok: false };
   try {
     const response = await fetch(url, {
       method: "POST",
@@ -109,11 +134,11 @@ async function redis(command: string[]) {
       body: JSON.stringify(command),
       signal: AbortSignal.timeout(4000),
     });
-    if (!response.ok) return null;
+    if (!response.ok) return { ok: false };
     const payload = (await response.json()) as { result?: unknown };
-    return payload.result ?? null;
+    return { ok: true, result: payload.result ?? null };
   } catch {
-    return null;
+    return { ok: false };
   }
 }
 
@@ -121,23 +146,48 @@ function accountKey(email: string) {
   return `cvgulf:user:${email}`;
 }
 
-async function readStored(email: string) {
-  const local = memory.get(email);
-  if (local) return local;
-  const raw = await redis(["GET", accountKey(email)]);
-  if (typeof raw !== "string" || !raw) return null;
-  try {
-    const account = JSON.parse(raw) as Account;
-    if (account.email) memory.set(account.email, account);
-    return account;
-  } catch {
-    return null;
+function assertAccountStore() {
+  if (redisRequired() && !platformStatus().storageConfigured) {
+    throw new AccountStoreError("Account storage requires Redis in production.");
   }
 }
 
+async function readStored(email: string) {
+  assertAccountStore();
+  if (!redisRequired()) {
+    const local = memory.get(email);
+    if (local) return local;
+  }
+  if (platformStatus().storageConfigured) {
+    const reply = await redis(["GET", accountKey(email)]);
+    if (!reply.ok) {
+      if (redisRequired()) throw new AccountStoreError("Account storage is unavailable. Please try again shortly.");
+      return memory.get(email) ?? null;
+    }
+    const raw = reply.result;
+    if (typeof raw !== "string" || !raw) return redisRequired() ? null : memory.get(email) ?? null;
+    try {
+      const account = JSON.parse(raw) as Account;
+      if (account.email) memory.set(account.email, account);
+      return account;
+    } catch {
+      return null;
+    }
+  }
+  return memory.get(email) ?? null;
+}
+
 async function saveStored(account: Account) {
-  memory.set(account.email, account);
-  if (platformStatus().storageConfigured) await redis(["SET", accountKey(account.email), JSON.stringify(account)]);
+  assertAccountStore();
+  if (platformStatus().storageConfigured) {
+    const saved = await redis(["SET", accountKey(account.email), JSON.stringify(account)]);
+    if (!saved.ok) {
+      if (redisRequired()) throw new AccountStoreError("Account storage is unavailable. Please try again shortly.");
+    }
+  } else if (redisRequired()) {
+    throw new AccountStoreError("Account storage requires Redis in production.");
+  }
+  if (!redisRequired() || platformStatus().storageConfigured) memory.set(account.email, account);
 }
 
 /**
@@ -153,9 +203,11 @@ export async function markAccountUnlockedByEmail(email: string, paymentReference
     await saveStored(existing);
     return true;
   }
-  // Store unlock entitlement even if user record is on another cold instance
   if (platformStatus().storageConfigured) {
-    await redis(["SET", `cvgulf:entitlement:${normalized}`, JSON.stringify({ unlocked: true, paymentReference, unlockedAt: Date.now() })]);
+    const saved = await redis(["SET", `cvgulf:entitlement:${normalized}`, JSON.stringify({ unlocked: true, paymentReference, unlockedAt: Date.now() })]);
+    if (!saved.ok && redisRequired()) throw new AccountStoreError("Account storage is unavailable. Please try again shortly.");
+  } else if (redisRequired()) {
+    throw new AccountStoreError("Account storage requires Redis in production.");
   }
   return true;
 }
@@ -165,7 +217,9 @@ export async function hasVerifiedEntitlement(email: string): Promise<boolean> {
   const stored = await readStored(normalized);
   if (stored?.unlocked) return true;
   if (platformStatus().storageConfigured) {
-    const raw = await redis(["GET", `cvgulf:entitlement:${normalized}`]);
+    const reply = await redis(["GET", `cvgulf:entitlement:${normalized}`]);
+    if (!reply.ok && redisRequired()) throw new AccountStoreError("Account storage is unavailable. Please try again shortly.");
+    const raw = reply.ok ? reply.result : null;
     if (typeof raw === "string" && raw) {
       try {
         const parsed = JSON.parse(raw) as { unlocked?: boolean };
@@ -200,19 +254,9 @@ function sessionUser(request: Request): PublicUser | null {
   return { id: session.id, email: session.email, name: session.name, unlocked: Boolean(session.unlocked) };
 }
 
-function accountFromCookie(request: Request) {
-  return readSigned<Account>(cookiesOf(request).get(ACCOUNT));
-}
-
 async function readAccount(request: Request, email: string) {
-  const stored = await readStored(email);
-  if (stored) return stored;
-  const cookie = accountFromCookie(request);
-  if (cookie?.email === email && cookie.passwordHash && cookie.salt) {
-    memory.set(email, cookie);
-    return cookie;
-  }
-  return null;
+  void request;
+  return readStored(email);
 }
 
 async function bodyOf(request: Request) {
@@ -223,7 +267,22 @@ async function bodyOf(request: Request) {
   }
 }
 
+export function resetAuthStoreForTests() {
+  memory.clear();
+}
+
 export async function authRoute(request: Request, action: "signup" | "login" | "logout" | "me" | "unlock") {
+  try {
+    getSigningSecret();
+    return await authRouteInner(request, action);
+  } catch (error) {
+    const failed = authFailure(error);
+    if (failed) return failed;
+    throw error;
+  }
+}
+
+async function authRouteInner(request: Request, action: "signup" | "login" | "logout" | "me" | "unlock") {
   if (action === "me") {
     if (request.method !== "GET" && request.method !== "HEAD") return json({ error: "Method not allowed", code: "method" }, 405);
     const session = sessionUser(request);
@@ -242,7 +301,6 @@ export async function authRoute(request: Request, action: "signup" | "login" | "
     const session = sessionUser(request);
     if (!session) return json({ error: "Sign in so lifetime access can be verified on your account.", code: "unauthorized" }, 401);
 
-    // Check if account already has a verified server-side payment entitlement
     const entitled = await hasVerifiedEntitlement(session.email);
     if (entitled) {
       const account = (await readAccount(request, session.email)) ?? { ...session, salt: "", passwordHash: "", unlocked: true };
@@ -251,7 +309,6 @@ export async function authRoute(request: Request, action: "signup" | "login" | "
       return authResponse(request, account, 200, { user: publicUser(account), payment: "verified" });
     }
 
-    // Strictly block unverified unlocks in production! Only allow when ALLOW_DEMO_UNLOCK=true (local dev only).
     if (process.env.ALLOW_DEMO_UNLOCK !== "true") {
       return json(
         {
