@@ -87,29 +87,6 @@ export function Landing() {
         </div>
       </section>
 
-      <section className="bg-sand-50 py-24">
-        <div className="mx-auto max-w-6xl px-6">
-          <div className="mb-12 text-center">
-            <h2 className="font-display text-4xl font-medium">Members, in their own words</h2>
-            <p className="mx-auto mt-3 max-w-2xl text-navy-900/60">Four seats around the Gulf. The same studio.</p>
-          </div>
-          <div className="grid gap-6 md:grid-cols-2">
-            {[
-              { quote: "The DIFC file finally listed my visa and notice the way the bank asked for them. I sent the PDF the same afternoon.", name: "Hessa", role: "Finance manager, Dubai" },
-              { quote: "I started as an English teacher. The education sector and the salary band told me what to ask for before the interview.", name: "Omar", role: "Teacher, Dubai" },
-              { quote: "Abu Dhabi engineering interviews wanted a clean single column. Classic did that without stripping the licence or the notice.", name: "Fatima", role: "Engineer, Abu Dhabi" },
-              { quote: "Hospitality hiring here still wants a photo and a short letter. I had both, and the resignation letter when I moved hotels.", name: "Yousef", role: "Guest relations, Dubai" },
-            ].map((item) => (
-              <figure key={item.name} className="flex h-full flex-col rounded-2xl bg-white p-8 text-center ring-1 ring-black/5">
-                <div className="text-gold-600 tracking-[0.3em]" aria-hidden="true">★★★★★</div>
-                <blockquote className="font-display mt-4 flex-1 text-xl leading-snug">“{item.quote}”</blockquote>
-                <figcaption className="mt-6 text-sm"><span className="font-semibold">{item.name}</span><span className="block text-navy-900/55">{item.role}</span></figcaption>
-              </figure>
-            ))}
-          </div>
-        </div>
-      </section>
-
       <section id="templates" className="bg-sand-100 py-24">
         <div className="mx-auto max-w-7xl px-6">
           <div className="mb-12 text-center">
@@ -136,7 +113,7 @@ export function Landing() {
           <div className="rounded-2xl bg-white/10 p-6 ring-1 ring-white/15">
             <div className="text-[10px] font-semibold tracking-widest text-gold-500 uppercase">Once-off · lifetime</div>
             <div className="font-display mt-2 text-5xl">AED 49</div>
-            <p className="mt-2 text-sm text-sand-50/70">Pay once. No monthly plan.</p>
+            <p className="mt-2 text-sm text-sand-50/70">AED 49 (charged as USD 13.35). Pay once. No monthly plan.</p>
           </div>
         </div>
       </section>
@@ -146,7 +123,7 @@ export function Landing() {
           <h2 className="mb-6 font-display text-5xl font-medium">49 AED Once-Off — Lifetime Access</h2>
           <p className="mb-10 text-lg text-sand-50/70">No subscription. One payment covers the working life of your account on this studio.</p>
           <div className="mx-auto grid max-w-xl gap-3 text-start text-sm">
-            {["Unlimited English and Arabic PDF and Word CV downloads", "Classic, Modern, and Creative templates", "AI writing assistant", "Live matched UAE jobs", "WhatsApp job alerts"].map((item) => (
+            {["Up to 100 CV downloads (fair use) in English and Arabic PDF and Word", "1 included mock interview, then paid extras", "Classic, Modern, and Creative templates", "AI writing assistant", "Live matched UAE jobs", "WhatsApp job alerts"].map((item) => (
               <div key={item} className="rounded-xl bg-white/5 px-4 py-3 ring-1 ring-white/10">{item}</div>
             ))}
           </div>

@@ -43,7 +43,7 @@ function limit(key: string) {
   hits.set(key, recent);
 }
 
-const persona = "You are David Mercer, Senior Hiring Director, a warm but exacting white British-American corporate executive who has hired across the UAE and wider Gulf for 18 years. You are conducting a live, spoken 5-minute video interview.";
+const persona = "You are David Mercer, an AI interviewer presenting as a Senior Hiring Director who has hired across the UAE and wider Gulf for 18 years. You are conducting a live, spoken 5-minute practice interview. If the candidate asks, say clearly that you are an AI interviewer.";
 
 function transcript(messages: Input["messages"]) {
   return messages.map((item) => (item.role === "interviewer" ? "David" : "Candidate") + ": " + item.text).join("\n");
@@ -81,7 +81,7 @@ async function turn(input: Input, elapsedSeconds: number) {
     "- Mix competency (STAR) questions, industry-specific technical or situational questions, and UAE-relevant questions (working with multicultural teams, client expectations in the Gulf, notice period, visa or relocation readiness) appropriate to the level.",
     "- If an answer is vague, politely probe for a concrete example, numbers, or their personal role. Never invent facts about the candidate.",
     "- If fewer than 40 seconds remain, thank them warmly, say you have enough for today, and tell them to hang up to see their scorecard. Do not ask another question then.",
-    "- Never mention being an AI, a model, a company that built you, or any software vendor.",
+    "- If asked whether you are human, say clearly that you are an AI interviewer. Do not name software vendors.",
     'Return JSON only: {"reply": "what David says aloud"}',
   ].join("\n");
   const user = context(input) + "\nSeconds remaining in the call: " + remaining + "\n\n" + (first ? "The call has just connected. Open the interview." : "Conversation so far:\n" + transcript(input.messages) + "\n\nRespond to the candidate's latest message as David.");
@@ -118,11 +118,11 @@ async function evaluate(input: Input, elapsedSeconds: number) {
     };
   }
   const system = [
-    "You are an expert UAE and Gulf hiring panel reviewing a recorded 5-minute mock interview. Be honest, specific and fair; do not flatter.",
+    "You are an expert UAE and Gulf hiring panel reviewing a 5-minute mock interview. Be honest, specific and fair; do not flatter.",
     "Score only what the candidate actually said. Short, vague or few answers must score low. Never invent achievements.",
     "Scores are integers 0-100: communication (clarity, structure, concision), starEvidence (situation-task-action-result with real numbers), industryDepth (knowledge of the industry and role), uaeReadiness (awareness of Gulf work culture, multicultural teams, notice period, visa or relocation readiness).",
     "Strengths and improvements must reference specific things the candidate said. Next steps should be concrete; where useful mention practising STAR stories with the checklist on /toolkit or strengthening the CV in /builder.",
-    "Never mention AI, models or software vendors.",
+    "Do not name software vendors. The candidate already knows this is an AI practice interview.",
     'Return JSON only: {"overallScore": number, "verdict": "Strong Hire" | "Promising — Needs Polish" | "Needs Practice", "scores": {"communication": number, "starEvidence": number, "industryDepth": number, "uaeReadiness": number}, "strengths": [3 strings], "improvements": [3 strings], "nextSteps": [2-3 strings]}',
   ].join("\n");
   const user = context(input) + "\nCall length: " + Math.round(elapsedSeconds) + " seconds. Candidate answers: " + answers.length + ", about " + words + " words in total.\n\nTranscript:\n" + transcript(input.messages);

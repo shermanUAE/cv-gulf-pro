@@ -124,7 +124,7 @@ function LockedPreview() {
           <div>
             <span className="inline-flex items-center gap-2 rounded-full bg-gold-600 px-3.5 py-1.5 text-[11px] font-bold tracking-widest text-navy-950 uppercase"><Crown className="size-3.5" /> Paid members only</span>
             <h1 className="font-display mt-5 text-4xl font-medium sm:text-6xl">Your live virtual mock interview.</h1>
-            <p className="mt-5 max-w-xl text-base leading-relaxed text-sand-50/75 sm:text-lg">Sit across from David Mercer, Senior Hiring Director, on a real-time video call. He asks questions for your exact industry and level, listens to your answers, follows up on what you say and scores you the second you hang up.</p>
+            <p className="mt-5 max-w-xl text-base leading-relaxed text-sand-50/75 sm:text-lg">Sit across from David Mercer, an AI interviewer presenting as Senior Hiring Director, on a real-time practice call. He asks questions for your exact industry and level, listens to your answers, follows up on what you say and scores you the second you hang up.</p>
             <ul className="mt-7 grid gap-3 p-0 text-sm sm:grid-cols-2">
               {["25 UAE & Middle East sectors + custom", "Speak live or type your replies", "Hard 5-minute call, like a real screen", "Instant scorecard with coaching"].map((item) => (
                 <li key={item} className="flex list-none items-center gap-2 text-sand-50/85"><Check className="size-4 shrink-0 text-gold-500" /> {item}</li>
@@ -193,7 +193,7 @@ function LockedPreview() {
             <Lock className="mx-auto size-8 text-gold-500" />
             <p className="mt-4 text-[11px] font-semibold tracking-[0.25em] text-gold-500 uppercase">Paid Members Only · Unlock with 49 AED Once-Off Lifetime Access</p>
             <h2 className="font-display mx-auto mt-3 max-w-2xl text-3xl sm:text-5xl">Practise until the real interview feels easy.</h2>
-            <p className="mx-auto mt-4 max-w-xl text-sm text-sand-50/70">One payment of 49 AED unlocks unlimited live mock interviews, plus every CV download, letter and member tool. No subscription, ever.</p>
+            <p className="mx-auto mt-4 max-w-xl text-sm text-sand-50/70">One payment of 49 AED includes 1 mock interview, then paid extras, plus up to 100 CV downloads (fair use) and member tools. No subscription, ever.</p>
             <button type="button" onClick={() => setOpen(true)} className="mt-8 inline-flex items-center gap-2 rounded-xl bg-gold-600 px-7 py-4 text-sm font-semibold text-navy-950 shadow-lg shadow-gold-600/25 transition-transform hover:scale-[1.02]">
               Unlock with 49 AED Once-Off · Lifetime Access <ArrowRight className="size-4" />
             </button>
@@ -271,7 +271,7 @@ function Studio() {
             <div>
               <span className="inline-flex items-center gap-2 rounded-full bg-gold-600/20 px-3.5 py-1.5 text-[11px] font-bold tracking-widest text-gold-500 uppercase"><Crown className="size-3.5" /> Lifetime member · Interview room</span>
               <h1 className="font-display mt-4 text-4xl font-medium sm:text-5xl">Live virtual mock interview</h1>
-              <p className="mt-3 max-w-xl text-sand-50/70">Choose your interview. David will open the call, ask questions for your sector and level, and respond to what you say. The call ends automatically at 5:00.</p>
+              <p className="mt-3 max-w-xl text-sand-50/70">Choose your interview. David Mercer is an AI interviewer. He will open the call, ask questions for your sector and level, and respond to what you say. The call ends automatically at 5:00.</p>
               <div className="mt-6 grid gap-4 rounded-3xl bg-white/5 p-5 ring-1 ring-white/10 sm:p-6">
                 <label className="grid gap-1.5 text-xs font-semibold tracking-wide text-sand-50/60 uppercase">Industry
                   <select value={sector} onChange={(event) => setSector(event.target.value)} className="rounded-lg border border-white/10 bg-navy-900 px-3 py-2.5 text-sm font-normal tracking-normal text-sand-50 normal-case outline-none focus:ring-2 focus:ring-gold-600">
@@ -303,7 +303,7 @@ function Studio() {
               <img src={AVATAR} alt="David Mercer, Senior Hiring Director" className="mock-breathe h-full w-full object-cover" />
               <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-black/20" />
               <span className="absolute top-4 left-4 rounded-full bg-black/55 px-3 py-1 text-[11px] font-semibold backdrop-blur">Waiting room · Ready when you are</span>
-              <div className="absolute bottom-4 left-4"><p className="m-0 text-sm font-semibold">David Mercer</p><p className="m-0 text-xs text-sand-50/70">Senior Hiring Director</p></div>
+              <div className="absolute bottom-4 left-4"><p className="m-0 text-sm font-semibold">David Mercer</p><p className="m-0 text-xs text-sand-50/70">AI interviewer · Senior Hiring Director</p></div>
             </div>
           </div>
         </section>
@@ -632,7 +632,7 @@ function LiveCall({ config, onEnd, onSession }: { config: { industry: string; ro
                 </div>
                 <div>
                   <p className="m-0 text-sm font-semibold">David Mercer</p>
-                  <p className="m-0 text-[11px] text-sand-50/70">Senior Hiring Director · <span className={status === "thinking" ? "text-gold-500" : status === "recording" ? "text-emerald-400" : ""}>{statusLabel[status]}</span></p>
+                  <p className="m-0 text-[11px] text-sand-50/70">AI interviewer · Senior Hiring Director · <span className={status === "thinking" ? "text-gold-500" : status === "recording" ? "text-emerald-400" : ""}>{statusLabel[status]}</span></p>
                 </div>
               </div>
               <p aria-live="polite" className="m-0 max-w-3xl rounded-2xl bg-black/60 px-4 py-3 text-sm leading-relaxed backdrop-blur sm:text-base">{caption}</p>
@@ -710,7 +710,7 @@ function Scorecard({ report, lines, config, duration, onRestart }: { report: Rep
           <div>
             <p className="m-0 text-[11px] font-semibold tracking-widest text-gold-500 uppercase">Post-call scorecard · {clock(duration)} call</p>
             <h1 className="font-display mt-2 text-4xl sm:text-5xl">{report.verdict}</h1>
-            <p className="text-sand-50/70">{config.industry}{config.role ? " · " + config.role : ""} · {config.level} · Interviewer: David Mercer</p>
+            <p className="text-sand-50/70">{config.industry}{config.role ? " · " + config.role : ""} · {config.level} · AI interviewer: David Mercer</p>
             <div className="mt-6 grid gap-3 sm:grid-cols-2">
               {bars.map((bar) => (
                 <div key={bar.label}>
@@ -749,7 +749,7 @@ function Scorecard({ report, lines, config, duration, onRestart }: { report: Rep
           </button>
           {showTranscript && (
             <div className="mt-4 grid gap-3">
-              {lines.length === 0 && <p className="text-sm text-navy-900/60">No conversation was recorded.</p>}
+              {lines.length === 0 && <p className="text-sm text-navy-900/60">No conversation is available for this transcript.</p>}
               {lines.map((line, index) => (
                 <div key={index} className={"rounded-2xl px-4 py-3 text-sm leading-relaxed " + (line.role === "interviewer" ? "bg-sand-50" : "ml-8 bg-gold-600/15")}>
                   <p className="m-0 text-[10px] font-semibold tracking-widest text-navy-900/50 uppercase">{line.role === "interviewer" ? "David Mercer" : "You"}</p>

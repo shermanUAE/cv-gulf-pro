@@ -6,11 +6,11 @@ import type { SessionUser } from "../lib/session";
 const chargeLabel = `AED ${DEFAULT_PLAN_CONFIG.memberPriceAed} (charged as USD ${DEFAULT_PLAN_CONFIG.memberPriceUsd.toFixed(2)})`;
 
 const perks = [
-  "Unlimited English and Arabic PDF and Word CV downloads",
+  "Up to 100 CV downloads (fair use) in English and Arabic PDF and Word",
   "Classic, Modern, and Creative UAE templates",
   "AI CV, cover letter & resignation writing assistant",
   "Live matched UAE jobs across 7 major boards",
-  "Live virtual mock interview with instant scorecard",
+  "1 included mock interview with an AI interviewer, then paid extras",
   "25-sector Salary Guide & 17-page UAE Relocation Guide",
 ];
 
@@ -40,7 +40,7 @@ export function MembershipModal({
         <p className="text-[11px] font-semibold tracking-widest text-gold-700 uppercase">Once-off · no subscription</p>
         <h2 id="lifetime-title" className="font-display mt-3 text-4xl font-medium">49 AED Once-Off — Lifetime Access</h2>
         <p className="mt-2 text-sm font-semibold text-navy-900">{chargeLabel}</p>
-        <p className="mt-4 text-sm leading-relaxed text-navy-900/70">Pay once for life via PayNow. Unlimited downloads and member tools stay tied to your account.</p>
+        <p className="mt-4 text-sm leading-relaxed text-navy-900/70">Pay once for life via PayNow. Up to 100 CV downloads (fair use) and member tools stay tied to your account.</p>
         <ul className="mx-auto mt-6 max-w-md space-y-2 text-start text-sm">
           {perks.map((item) => <li key={item} className="rounded-lg bg-white px-3 py-2 ring-1 ring-black/5">{item}</li>)}
         </ul>

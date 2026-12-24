@@ -44,7 +44,7 @@ export function Terms() {
           <div>
             <h3 className="font-display text-lg font-medium text-navy-900">1. Fair Use &amp; Processing Caps</h3>
             <p className="mt-1">
-              Each Member account includes up to {c.cvLifetimeCap} CVs created/downloaded, {c.coverLetterLifetimeCap} cover letters generated, {c.paidGuideDownloads} UAE Relocation Guide PDF downloads, {c.dailyAiCvCoverLimit} CV/cover letter AI generations per day and {c.dailyAiInsightsLimit} industry insights requests per day (resetting at 00:00 UAE time, UTC+4), and {c.includedMockInterviews} included mock interview with stored recording and scorecard. Additional mock interviews cost USD {c.extraMockInterviewUsd.toFixed(2)} each, paid before the session starts. Members who reach a CV or cover letter cap may purchase optional credit packs ({c.creditPack25Credits} generations for USD {c.creditPack25PriceUsd.toFixed(2)}). Add-on payments are charged in USD through PayNow. Failed generations never consume quota. We reserve the right to adjust fair-use caps with reasonable prior notice.
+              Each Member account includes up to {c.cvLifetimeCap} CVs created/downloaded, {c.coverLetterLifetimeCap} cover letters generated, {c.paidGuideDownloads} UAE Relocation Guide PDF downloads, {c.dailyAiCvCoverLimit} CV/cover letter AI generations per day and {c.dailyAiInsightsLimit} industry insights requests per day (resetting at 00:00 UAE time, UTC+4), and {c.includedMockInterviews} included mock interview with scorecard, then paid extras. CV downloads are up to {c.cvLifetimeCap} (fair use). Additional mock interviews cost USD {c.extraMockInterviewUsd.toFixed(2)} each, paid before the session starts. Members who reach a CV or cover letter cap may purchase optional credit packs ({c.creditPack25Credits} generations for USD {c.creditPack25PriceUsd.toFixed(2)}). Add-on payments are charged in USD through PayNow. Failed generations never consume quota. We reserve the right to adjust fair-use caps with reasonable prior notice.
             </p>
           </div>
 
@@ -70,9 +70,9 @@ export function Terms() {
           </div>
 
           <div>
-            <h3 className="font-display text-lg font-medium text-navy-900">5. Mock Interview Recordings &amp; Retention</h3>
+            <h3 className="font-display text-lg font-medium text-navy-900">5. Mock Interviews</h3>
             <p className="mt-1">
-              Explicit recording consent is captured before any mock interview recording is saved. Recordings are stored privately and played back via time-limited signed URLs. Default retention is 90 days, after which recordings are automatically deleted. Users may delete their recordings earlier at any time from their account or by emailing {SUPPORT_EMAIL}.
+              Mock interviews are conducted by an AI interviewer and are not recorded or stored as audio or video. You receive a scorecard after the session. Questions about a session can be sent to {SUPPORT_EMAIL}.
             </p>
           </div>
 

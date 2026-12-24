@@ -206,7 +206,7 @@ export function Toolkit() {
             <div className="p-6 sm:p-10">
               <span className="inline-flex items-center gap-2 rounded-full bg-gold-600 px-3 py-1 text-[10px] font-bold tracking-widest text-navy-950 uppercase"><Lock className="size-3" /> Paid members only</span>
               <h2 className="font-display mt-4 text-3xl sm:text-5xl">Rehearse with a live interviewer before the real one.</h2>
-              <p className="mt-4 max-w-xl text-sm leading-relaxed text-sand-50/75 sm:text-base">David Mercer, Senior Hiring Director, interviews you face to face on a live video call. He asks questions for your industry, listens, responds to what you actually say, and scores you the moment you hang up.</p>
+              <p className="mt-4 max-w-xl text-sm leading-relaxed text-sand-50/75 sm:text-base">David Mercer is an AI interviewer presenting as Senior Hiring Director. He interviews you on a live practice call, asks questions for your industry, listens, responds to what you actually say, and scores you the moment you hang up.</p>
               <ul className="mt-6 grid gap-2 p-0 text-sm sm:grid-cols-3">
                 <li className="flex list-none items-center gap-2"><Timer className="size-4 text-gold-500" /> 5-minute live call</li>
                 <li className="flex list-none items-center gap-2"><Mic className="size-4 text-gold-500" /> Speak or type</li>
