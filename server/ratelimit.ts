@@ -14,7 +14,8 @@ export type RateLimitPurpose =
   | "download"
   | "waitlist"
   | "global_ai_spend"
-  | "webhook_idempotency";
+  | "webhook_idempotency"
+  | "password_reset";
 
 export interface RateLimitResult {
   allowed: boolean;

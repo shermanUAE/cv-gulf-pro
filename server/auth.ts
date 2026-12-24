@@ -4,6 +4,7 @@ import { sendTransactionalEmail } from "./email.js";
 import { json } from "./http.js";
 import { platformStatus } from "./status.js";
 import { getSigningSecret, isProductionRuntime, SigningSecretError } from "./secret.js";
+import { checkRateLimit, hashIdentifier } from "./ratelimit.js";
 
 const SESSION = "cvgulf_session";
 const ACCOUNT = "cvgulf_account";
@@ -18,6 +19,7 @@ export type Account = {
   unlocked: boolean;
   emailVerified: boolean;
   paymentReference?: string;
+  sessionVersion?: number;
 };
 
 export type PublicUser = { id: string; email: string; name: string; unlocked: boolean; emailVerified: boolean };
@@ -25,7 +27,10 @@ export type PublicUser = { id: string; email: string; name: string; unlocked: bo
 const memory = new Map<string, Account>();
 const memoryById = new Map<string, Account>();
 const verifyTokens = new Map<string, { accountId: string; email: string; expiresAt: number }>();
+const resetTokens = new Map<string, { accountId: string; email: string; expiresAt: number }>();
 const VERIFY_TTL_MS = 24 * 60 * 60 * 1000;
+const RESET_TTL_MS = 30 * 60 * 1000;
+let lastIssuedResetToken: string | null = null;
 
 const SignupInput = z.object({
   name: z.string().trim().min(2).max(80),
@@ -156,7 +161,7 @@ function authResponse(request: Request, account: Account | null, status: number,
   if (clearSession) headers.append("set-cookie", cookiePair(SESSION, "", request, 0));
   if (account) {
     const exp = Date.now() + MONTH * 1000;
-    headers.append("set-cookie", cookiePair(SESSION, sign({ ...publicUser(account), exp }), request, MONTH));
+    headers.append("set-cookie", cookiePair(SESSION, sign({ ...publicUser(account), sessionVersion: account.sessionVersion ?? 0, exp }), request, MONTH));
   }
   return new Response(JSON.stringify(body), { status, headers });
 }
@@ -338,17 +343,18 @@ export async function readCurrentUser(request: Request): Promise<PublicUser | nu
   const session = sessionUser(request);
   if (!session) return null;
   const stored = await readAccount(request, session.email);
+  if (stored && (session.sessionVersion ?? 0) !== (stored.sessionVersion ?? 0)) return null;
   const entitled = stored?.emailVerified ? await hasVerifiedEntitlement(session.email, stored.id) : false;
   return stored
     ? { ...publicUser(stored), unlocked: Boolean(stored.emailVerified && (stored.unlocked || entitled)) }
     : { ...session, unlocked: false, emailVerified: Boolean(session.emailVerified) };
 }
 
-function sessionUser(request: Request): PublicUser | null {
+function sessionUser(request: Request): (PublicUser & { sessionVersion?: number }) | null {
   const token = cookiesOf(request).get(SESSION);
-  const session = readSigned<PublicUser & { exp?: number }>(token);
+  const session = readSigned<PublicUser & { exp?: number; sessionVersion?: number }>(token);
   if (!session?.email || !session.exp || session.exp < Date.now()) return null;
-  return { id: session.id, email: session.email, name: session.name, unlocked: Boolean(session.unlocked), emailVerified: Boolean((session as PublicUser).emailVerified) };
+  return { id: session.id, email: session.email, name: session.name, unlocked: Boolean(session.unlocked), emailVerified: Boolean((session as PublicUser).emailVerified), sessionVersion: session.sessionVersion ?? 0 };
 }
 
 async function readAccount(request: Request, email: string) {
@@ -371,6 +377,17 @@ export function resetAuthStoreForTests() {
   pendingEntitlements.clear();
   pendingEmailEntitlements.clear();
   lastIssuedVerifyToken = null;
+  resetTokens.clear();
+  lastIssuedResetToken = null;
+}
+
+export function peekResetTokenForTests(): string | null {
+  return lastIssuedResetToken;
+}
+
+export async function expireResetTokenForTests(token: string) {
+  const record = resetTokens.get(hashToken(token));
+  if (record) record.expiresAt = Date.now() - 1000;
 }
 
 export async function expireVerificationTokenForTests(token: string) {
@@ -388,7 +405,7 @@ export async function markEmailVerifiedForTests(email: string) {
   await saveStored(account);
 }
 
-export async function authRoute(request: Request, action: "signup" | "login" | "logout" | "me" | "unlock" | "verify" | "resend-verification") {
+export async function authRoute(request: Request, action: "signup" | "login" | "logout" | "me" | "unlock" | "verify" | "resend-verification" | "forgot-password" | "reset-password") {
   try {
     getSigningSecret();
     return await authRouteInner(request, action);
@@ -419,7 +436,7 @@ async function consumeVerificationToken(token: string) {
   return record;
 }
 
-async function authRouteInner(request: Request, action: "signup" | "login" | "logout" | "me" | "unlock" | "verify" | "resend-verification") {
+async function authRouteInner(request: Request, action: "signup" | "login" | "logout" | "me" | "unlock" | "verify" | "resend-verification" | "forgot-password" | "reset-password") {
   if (action === "verify") {
     if (request.method !== "GET" && request.method !== "POST") return json({ error: "Method not allowed", code: "method" }, 405);
     const url = new URL(request.url);
@@ -447,6 +464,7 @@ async function authRouteInner(request: Request, action: "signup" | "login" | "lo
     const session = sessionUser(request);
     if (!session) return json({ user: null });
     const stored = await readAccount(request, session.email);
+    if (!stored || (session.sessionVersion ?? 0) !== (stored.sessionVersion ?? 0)) return json({ user: null });
     const entitled = stored?.emailVerified ? await hasVerifiedEntitlement(session.email, stored.id) : false;
     const user = stored
       ? { ...publicUser(stored), unlocked: Boolean(stored.emailVerified && (stored.unlocked || entitled)) }
@@ -455,6 +473,74 @@ async function authRouteInner(request: Request, action: "signup" | "login" | "lo
   }
   if (request.method !== "POST") return json({ error: "Method not allowed", code: "method" }, 405);
   if (action === "logout") return authResponse(request, null, 200, { user: null }, true);
+
+  if (action === "forgot-password") {
+    const raw = await bodyOf(request);
+    const email = typeof raw === "object" && raw && "email" in raw ? String((raw as { email?: string }).email ?? "").trim().toLowerCase() : "";
+    const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || request.headers.get("x-real-ip")?.trim() || "127.0.0.1";
+    const limited = await checkRateLimit({
+      purpose: "password_reset",
+      identifier: hashIdentifier(`${ip}:${email || "unknown"}`),
+      limit: 5,
+      windowSeconds: 15 * 60,
+      failClosed: true,
+    });
+    const same = { ok: true, message: "If an account exists for that email, a reset link has been sent." };
+    if (!limited.allowed) return json({ error: "Too many reset requests. Please wait and try again.", code: "rate_limited" }, 429);
+    if (email) {
+      const account = await readStored(email);
+      if (account) {
+        const token = randomBytes(24).toString("base64url");
+        const record = { accountId: account.id, email: account.email, expiresAt: Date.now() + RESET_TTL_MS };
+        resetTokens.set(hashToken(token), record);
+        if (platformStatus().storageConfigured) {
+          await redis(["SET", `cvgulf:reset:${hashToken(token)}`, JSON.stringify(record), "EX", Math.ceil(RESET_TTL_MS / 1000)]);
+        }
+        lastIssuedResetToken = token;
+        const link = `${new URL(request.url).origin}/login?reset=${encodeURIComponent(token)}`;
+        await sendTransactionalEmail({
+          to: account.email,
+          subject: "Reset your CV Gulf Pro password",
+          text: `Use this link to choose a new password. It expires in 30 minutes and can be used once.\n\n${link}`,
+        });
+      }
+    }
+    return json(same);
+  }
+
+  if (action === "reset-password") {
+    const raw = await bodyOf(request);
+    const token = typeof raw === "object" && raw && "token" in raw ? String((raw as { token?: string }).token ?? "") : "";
+    const password = typeof raw === "object" && raw && "password" in raw ? String((raw as { password?: string }).password ?? "") : "";
+    if (!token || password.length < 8 || password.length > 72) {
+      return json({ error: "Use a valid reset link and a password of at least 8 characters.", code: "invalid" }, 400);
+    }
+    const hashed = hashToken(token);
+    let record = resetTokens.get(hashed) ?? null;
+    if (!record && platformStatus().storageConfigured) {
+      const reply = await redis(["GET", `cvgulf:reset:${hashed}`]);
+      if (reply.ok && typeof reply.result === "string" && reply.result) {
+        try {
+          record = JSON.parse(reply.result) as { accountId: string; email: string; expiresAt: number };
+        } catch {
+          record = null;
+        }
+      }
+    }
+    resetTokens.delete(hashed);
+    if (platformStatus().storageConfigured) await redis(["DEL", `cvgulf:reset:${hashed}`]);
+    if (!record || record.expiresAt < Date.now()) {
+      return json({ error: "This reset link is invalid or has expired.", code: "invalid_token" }, 400);
+    }
+    const account = (await readStoredById(record.accountId)) ?? (await readStored(record.email));
+    if (!account) return json({ error: "This reset link is invalid or has expired.", code: "invalid_token" }, 400);
+    const next = hashPassword(password);
+    account.salt = next.salt;
+    account.passwordHash = next.passwordHash;
+    account.sessionVersion = (account.sessionVersion ?? 0) + 1;
+    await saveStored(account);
+    return authResponse(request, account, 200, { user: publicUser(account), reset: true });
+  }
 
   if (action === "resend-verification") {
     const session = sessionUser(request);

@@ -12,7 +12,8 @@ export function AuthPage() {
   const next = /^\/(?!\/)[a-z0-9\-/]*$/i.test(nextParam) ? nextParam : "/builder";
   const navigate = useNavigate();
   const auth = useAuth();
-  const [tab, setTab] = useState<"login" | "signup">(pathname === "/login" ? "login" : "signup");
+  const resetToken = new URLSearchParams(search).get("reset") ?? "";
+  const [tab, setTab] = useState<"login" | "signup" | "forgot" | "reset">(resetToken ? "reset" : pathname === "/login" ? "login" : "signup");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -56,6 +57,30 @@ export function AuthPage() {
         setNotice("Check your email for a verification link. Checkout stays locked until the email is verified.");
         return;
       }
+      else if (tab === "forgot") {
+        const response = await fetch("/api/auth/forgot-password", {
+          method: "POST",
+          credentials: "include",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ email }),
+        });
+        const payload = (await response.json().catch(() => ({}))) as { error?: string; message?: string };
+        if (!response.ok) throw new Error(payload.error || "Please try again.");
+        setNotice(payload.message || "If an account exists for that email, a reset link has been sent.");
+        return;
+      } else if (tab === "reset") {
+        const response = await fetch("/api/auth/reset-password", {
+          method: "POST",
+          credentials: "include",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ token: resetToken, password }),
+        });
+        const payload = (await response.json().catch(() => ({}))) as { error?: string };
+        if (!response.ok) throw new Error(payload.error || "This reset link is invalid or has expired.");
+        await auth.refresh();
+        navigate(next);
+        return;
+      }
       else await auth.login({ email, password });
       navigate(next);
     } catch (caught) {
@@ -84,9 +109,14 @@ export function AuthPage() {
             {tab === "signup" && (
               <label className="block text-sm"><span className="text-[10px] font-bold tracking-wider uppercase">Name</span><input className={`${input} mt-1`} value={name} onChange={(event) => setName(event.target.value)} required /></label>
             )}
-            <label className="block text-sm"><span className="text-[10px] font-bold tracking-wider uppercase">Email</span><input type="email" className={`${input} mt-1`} value={email} onChange={(event) => setEmail(event.target.value)} required /></label>
-            <label className="block text-sm"><span className="text-[10px] font-bold tracking-wider uppercase">Password</span><input type="password" minLength={tab === "signup" ? 8 : 1} className={`${input} mt-1`} value={password} onChange={(event) => setPassword(event.target.value)} required /></label>
+            {tab !== "reset" && (
+              <label className="block text-sm"><span className="text-[10px] font-bold tracking-wider uppercase">Email</span><input type="email" className={`${input} mt-1`} value={email} onChange={(event) => setEmail(event.target.value)} required /></label>
+            )}
+            {tab !== "forgot" && (
+              <label className="block text-sm"><span className="text-[10px] font-bold tracking-wider uppercase">{tab === "reset" ? "New password" : "Password"}</span><input type="password" minLength={tab === "signup" || tab === "reset" ? 8 : 1} className={`${input} mt-1`} value={password} onChange={(event) => setPassword(event.target.value)} required /></label>
+            )}
           </div>
+          {tab === "login" && <button type="button" className="mt-3 text-xs font-semibold text-gold-700" onClick={() => setTab("forgot")}>Forgot password</button>}
           {tab === "signup" && (
             <label className="mt-4 flex cursor-pointer items-start gap-2 text-xs text-navy-900/75">
               <input type="checkbox" checked={termsAccepted} onChange={(e) => setTermsAccepted(e.target.checked)} className="mt-0.5 accent-navy-900" required />
@@ -99,7 +129,7 @@ export function AuthPage() {
           {auth.user && !auth.user.emailVerified && (
             <button type="button" className="mt-3 w-full rounded-xl bg-white py-3 text-sm font-semibold ring-1 ring-black/10" onClick={() => void fetch("/api/auth/resend-verification", { method: "POST", credentials: "include" }).then(() => setNotice("If this account still needs verification, a new email has been sent."))}>Resend verification email</button>
           )}
-          <button type="submit" disabled={busy} className="mt-6 w-full rounded-xl bg-navy-900 py-3 text-sm font-semibold text-sand-50 disabled:opacity-60">{busy ? "Please wait…" : tab === "signup" ? "Create account" : "Log in"}</button>
+          <button type="submit" disabled={busy} className="mt-6 w-full rounded-xl bg-navy-900 py-3 text-sm font-semibold text-sand-50 disabled:opacity-60">{busy ? "Please wait…" : tab === "signup" ? "Create account" : tab === "forgot" ? "Send reset link" : tab === "reset" ? "Save new password" : "Log in"}</button>
           <p className="mt-4 text-center text-xs text-navy-900/50">Need help with a payment? <Link to="/support" className="font-semibold text-gold-700">Contact support</Link></p>
         </form>
       </main>
