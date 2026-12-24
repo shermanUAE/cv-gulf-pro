@@ -830,6 +830,29 @@ export async function cleanupRecordingsCronRoute(request: Request): Promise<Resp
   return json({ ok: true, deleted, checkedAt: new Date().toISOString() });
 }
 
+export async function addonStatusRoute(request: Request): Promise<Response> {
+  if (request.method !== "GET" && request.method !== "HEAD") return json({ error: "Method not allowed", code: "method" }, 405);
+  const user = await readCurrentUser(request);
+  if (!user) return json({ error: "Please log in first.", code: "unauthorized" }, 401);
+  const url = new URL(request.url);
+  const reference = (url.searchParams.get("reference") || url.searchParams.get("order") || "").trim();
+  const order =
+    (reference ? addonOrders.get(reference) : Array.from(addonOrders.values()).filter((item) => item.userId === user.id).sort((a, b) => b.createdAt - a.createdAt)[0]) ||
+    (reference ? await redisGetJson<PendingAddonOrder>(`addon_order:${reference}`).catch(() => null) : null);
+  if (!order || order.userId !== user.id) {
+    return json({ status: "failed", paid: false, error: "Payment record not found.", source: "server_record" }, 404);
+  }
+  return json({
+    reference: order.reference,
+    status: order.status,
+    amount: order.amount,
+    currency: order.currency,
+    addonType: order.addonType,
+    paid: order.status === "paid",
+    source: "server_record",
+  });
+}
+
 export function resetUsageStoreForTests() {
   usageMap.clear();
   usageEvents.length = 0;

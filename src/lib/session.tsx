@@ -26,6 +26,7 @@ async function send(path: string, body?: unknown) {
     error?: string;
     redirectUrl?: string;
     alreadyUnlocked?: boolean;
+    reference?: string;
   };
   if (!response.ok) throw new Error(payload.error || "Please try again.");
   return payload;
@@ -93,6 +94,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (refreshed?.unlocked) return refreshed;
       }
       if (payload.redirectUrl) {
+        if (payload.reference) sessionStorage.setItem("cvgp_payment_reference", payload.reference);
         window.location.href = payload.redirectUrl;
         return user ?? { id: "", email: "", name: "", unlocked: false };
       }

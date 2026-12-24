@@ -113,6 +113,10 @@ export async function route(request: Request) {
     const { addonWebhookRoute } = await import("./usage.js");
     return addonWebhookRoute(request);
   }
+  if (pathname === "/api/payments/addon/status") {
+    const { addonStatusRoute } = await import("./usage.js");
+    return addonStatusRoute(request);
+  }
   if (pathname === "/api/mock-interview/recording") {
     const { mockInterviewRecordingRoute } = await import("./usage.js");
     return mockInterviewRecordingRoute(request);
@@ -189,6 +193,10 @@ export async function route(request: Request) {
   if (pathname === "/api/payments/paynow/webhook") {
     const { paynowWebhookRoute } = await import("./payments-paynow.js");
     return paynowWebhookRoute(request);
+  }
+  if (pathname === "/api/payments/paynow/status") {
+    const { paynowStatusRoute } = await import("./payments-paynow.js");
+    return paynowStatusRoute(request);
   }
   if (pathname === "/api/checkout/create-session") {
     const { createCheckoutRoute } = await import("./checkout.js");

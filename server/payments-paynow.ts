@@ -271,22 +271,29 @@ export async function paynowWebhookRoute(request: Request): Promise<Response> {
   return json({ ok: true, reference, status, unlocked: false });
 }
 
+function latestPaymentForUser(userId: string): PendingPayment | null {
+  const matches = Array.from(pendingPayments.values()).filter((record) => record.userId === userId);
+  matches.sort((a, b) => b.createdAt - a.createdAt);
+  return matches[0] ?? null;
+}
+
 export async function paynowStatusRoute(request: Request): Promise<Response> {
   if (request.method !== "GET" && request.method !== "HEAD") return json({ error: "Method not allowed", code: "method" }, 405);
   const user = await readCurrentUser(request);
   if (!user) return json({ error: "Sign in to check payment status.", code: "unauthorized" }, 401);
   const url = new URL(request.url);
-  const reference = (url.searchParams.get("reference") || url.searchParams.get("order") || "").trim();
-  if (!reference) return json({ error: "Payment reference required.", code: "invalid" }, 400);
-  const record = await loadPayment(reference);
+  const reference = (url.searchParams.get("reference") || url.searchParams.get("order") || url.searchParams.get("orderid") || "").trim();
+  const record = reference ? await loadPayment(reference) : latestPaymentForUser(user.id);
   if (!record || record.userId !== user.id) {
-    return json({ status: "failed", unlocked: false, error: "Payment record not found." }, 404);
+    return json({ status: "failed", unlocked: false, paid: false, error: "Payment record not found." }, 404);
   }
   return json({
     reference: record.reference,
     status: record.status,
     amount: record.amount,
     currency: record.currency,
-    unlocked: record.status === "paid",
+    unlocked: record.status === "paid" && user.unlocked,
+    paid: record.status === "paid",
+    source: "server_record",
   });
 }

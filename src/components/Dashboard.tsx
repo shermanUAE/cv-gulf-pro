@@ -1,6 +1,6 @@
 import { UsageMeter } from "./UsageMeter";
 import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { toast } from "sonner";
 import { MembershipModal } from "./MembershipModal";
 import { SiteFooter, SiteHeader, PhotoBanner } from "./SiteHeader";
@@ -33,6 +33,73 @@ export function Dashboard() {
     );
   }
   return <MemberStudio />;
+}
+
+type PaymentState = { status: "paid" | "pending" | "failed"; reference?: string; source?: string };
+
+function PaymentReturnBanner() {
+  const auth = useAuth();
+  const { search } = useLocation();
+  const params = new URLSearchParams(search);
+  const returning = params.get("payment") === "return";
+  const reference = params.get("reference") || params.get("order") || params.get("orderid") || sessionStorage.getItem("cvgp_payment_reference") || "";
+  const [state, setState] = useState<PaymentState | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function load() {
+    setBusy(true);
+    try {
+      const query = reference ? `?reference=${encodeURIComponent(reference)}` : "";
+      const membership = await fetch(`/api/payments/paynow/status${query}`, { credentials: "include" });
+      const membershipBody = (await membership.json().catch(() => ({}))) as PaymentState & { paid?: boolean };
+      if (membership.ok) {
+        setState({ status: membershipBody.status, reference: membershipBody.reference, source: membershipBody.source });
+        if (membershipBody.status === "paid") await auth.refresh();
+        return;
+      }
+      const addon = await fetch(`/api/payments/addon/status${query}`, { credentials: "include" });
+      const addonBody = (await addon.json().catch(() => ({}))) as PaymentState;
+      setState(addon.ok ? addonBody : { status: "failed", reference });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!returning) return;
+    void load();
+    const timer = window.setInterval(() => {
+      setState((current) => {
+        if (current?.status === "pending") void load();
+        return current;
+      });
+    }, 4000);
+    return () => window.clearInterval(timer);
+    // URL paid/unlocked flags are ignored; only the server record is trusted.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [returning, reference]);
+
+  if (!returning) return null;
+  const status = state?.status ?? "pending";
+  return (
+    <section className="rounded-2xl bg-white p-6 ring-1 ring-black/5">
+      <p className="text-[11px] font-semibold tracking-widest text-gold-700 uppercase">Payment return</p>
+      <h2 className="font-display mt-2 text-3xl">{status === "paid" ? "Payment confirmed" : status === "failed" ? "Payment not completed" : "Payment pending"}</h2>
+      <p className="mt-2 text-sm text-navy-900/70">
+        {status === "paid"
+          ? "Your account has been updated from the verified payment record."
+          : status === "failed"
+            ? "We could not confirm this payment from the stored record. You can retry checkout or contact support."
+            : "We are checking the stored payment record. This page does not unlock access from the return URL."}
+      </p>
+      {state?.reference && <p className="mt-2 text-xs text-navy-900/55">Reference: {state.reference}</p>}
+      <div className="mt-4 flex flex-wrap gap-2">
+        <button type="button" disabled={busy} className="rounded-xl bg-navy-900 px-4 py-2 text-sm font-semibold text-sand-50" onClick={() => void load()}>{busy ? "Checking…" : "Refresh status"}</button>
+        {status !== "paid" && <button type="button" className="rounded-xl bg-gold-600 px-4 py-2 text-sm font-semibold text-navy-950" onClick={() => void auth.unlock()}>Retry checkout</button>}
+        <a className="rounded-xl bg-sand-100 px-4 py-2 text-sm font-semibold text-navy-900 no-underline" href="mailto:support@cvgulfpro.com">Email support@cvgulfpro.com</a>
+      </div>
+    </section>
+  );
 }
 
 function MemberStudio() {
@@ -92,6 +159,7 @@ function MemberStudio() {
       <SiteHeader />
       <PhotoBanner image="/images/dubai-marina-twilight.jpg" title="Your studio" lede="Saved CVs, a 60–90 second introduction, and lifetime access, in one place." />
       <div className="mx-auto grid max-w-6xl gap-8 px-6 py-10">
+        <PaymentReturnBanner />
         <UsageMeter />
         <section className="rounded-2xl bg-navy-950 p-6 text-sand-50">
           <div className="grid gap-6 md:grid-cols-2">
