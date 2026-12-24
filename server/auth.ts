@@ -43,11 +43,15 @@ const LoginInput = z.object({
   password: z.string().min(1).max(72),
 });
 
+const ACCOUNT_STORE_USER_MESSAGE = "Account service is temporarily unavailable. Please try again shortly.";
+
 export class AccountStoreError extends Error {
   readonly code = "account_store_unavailable";
-  constructor(message = "Account storage is unavailable. Please try again shortly.") {
-    super(message);
+  readonly internalMessage: string;
+  constructor(internalMessage = "Account storage is unavailable.") {
+    super(ACCOUNT_STORE_USER_MESSAGE);
     this.name = "AccountStoreError";
+    this.internalMessage = internalMessage;
   }
 }
 
@@ -150,6 +154,7 @@ function authFailure(error: unknown): Response | null {
     return json({ error: error.message, code: error.code }, 503);
   }
   if (error instanceof AccountStoreError) {
+    console.error("[auth] account store unavailable:", error.internalMessage);
     return json({ error: error.message, code: error.code }, 503);
   }
   return null;

@@ -124,8 +124,10 @@ describe("Task 1 — signing secret, account cookie, and Redis fail-closed", () 
       body: JSON.stringify({ name: "Prod User", email: "prod-nored is@example.com".replace(" ", ""), password: "harbor-49-ok" }),
     }));
     expect(noRedis.status).toBe(503);
-    const noRedisBody = (await noRedis.json()) as { code: string };
+    const noRedisBody = (await noRedis.json()) as { code: string; error: string };
     expect(noRedisBody.code).toBe("account_store_unavailable");
+    expect(noRedisBody.error).toBe("Account service is temporarily unavailable. Please try again shortly.");
+    expect(noRedisBody.error.toLowerCase()).not.toContain("redis");
 
     process.env.UPSTASH_REDIS_REST_URL = "http://127.0.0.1:9";
     process.env.UPSTASH_REDIS_REST_TOKEN = "unavailable-token";
@@ -135,7 +137,9 @@ describe("Task 1 — signing secret, account cookie, and Redis fail-closed", () 
       body: JSON.stringify({ name: "Prod User", email: "prod-down@example.com", password: "harbor-49-ok" }),
     }));
     expect(down.status).toBe(503);
-    const downBody = (await down.json()) as { code: string };
+    const downBody = (await down.json()) as { code: string; error: string };
     expect(downBody.code).toBe("account_store_unavailable");
+    expect(downBody.error).toBe("Account service is temporarily unavailable. Please try again shortly.");
+    expect(downBody.error.toLowerCase()).not.toContain("redis");
   });
 });

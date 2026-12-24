@@ -68,8 +68,8 @@ export async function route(request: Request) {
   const requestUrl = new URL(request.url);
   const rewrittenPath = requestUrl.searchParams.get("__cvgp_path");
   const pathname =
-    (rewrittenPath !== null && /^\/(api\/(usage|admin|platinum|guide-facts|mock-interview)|api\/payments\/addon)$/.test(requestUrl.pathname.replace(/\/$/, ""))
-      ? `${requestUrl.pathname.replace(/\/$/, "")}/${rewrittenPath}`.replace(/\/$/, "")
+    (rewrittenPath !== null && /^\/(api\/(usage|admin|platinum|guide-facts|mock-interview)|api\/payments\/(addon|paynow)|api\/payments\/paynow\/initiate)$/.test(requestUrl.pathname.replace(/\/$/, ""))
+      ? `${requestUrl.pathname.replace(/\/api\/payments\/paynow\/initiate$/, "/api/payments/paynow").replace(/\/$/, "")}/${rewrittenPath}`.replace(/\/$/, "")
       : requestUrl.pathname.replace(/\/$/, "")) || "/";
   if (pathname === "/api/health") {
     if (request.method !== "GET" && request.method !== "HEAD") {
