@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { turnstileHeaders } from "./turnstile";
 
 export type SessionUser = { id: string; email: string; name: string; unlocked: boolean; emailVerified?: boolean };
 
@@ -18,7 +19,7 @@ async function send(path: string, body?: unknown) {
   const response = await fetch(path, {
     method: body ? "POST" : "GET",
     credentials: "include",
-    headers: body ? { "content-type": "application/json" } : undefined,
+    headers: body ? { "content-type": "application/json", ...turnstileHeaders() } : undefined,
     body: body ? JSON.stringify(body) : undefined,
   });
   const payload = (await response.json().catch(() => ({}))) as {

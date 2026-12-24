@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useFeatureFlags } from "../lib/feature-flags";
 import { SUPPORT_EMAIL } from "../lib/plan-config";
+import { turnstileHeaders } from "../lib/turnstile";
 
 interface UsagePayload {
   counters: { cv: number; cover_letter: number; mock_interview: number; guide_download: number };
@@ -63,7 +64,7 @@ export function UsageMeter() {
     const res = await fetch("/api/payments/addon/initiate", {
       method: "POST",
       credentials: "same-origin",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...turnstileHeaders() },
       body: JSON.stringify({ addonType: "credit_pack_25" }),
     });
     const payload = await res.json().catch(() => ({}));

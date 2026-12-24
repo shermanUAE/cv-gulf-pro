@@ -24,8 +24,8 @@ async function withAiGuard(
   try {
     decision = await guard(request, options);
   } catch (err) {
-    console.error("[guard] fallback to existing behaviour:", err instanceof Error ? err.message : "unknown");
-    return handler(request);
+    console.error("[guard] fail closed:", err instanceof Error ? err.message : "unknown");
+    return json({ error: "Our service is temporarily unavailable. Please try again in a moment.", code: "guard_failed" }, 503);
   }
   if (!decision.allowed) return decision.response;
   try {
@@ -106,6 +106,13 @@ export async function route(request: Request) {
     return visitorFreeRoute(request);
   }
   if (pathname === "/api/payments/addon/initiate") {
+    try {
+      const decision = await guard(request, { requireAuth: true, requireTurnstile: true, rateLimit: { purpose: "auth", limit: 10, windowSeconds: 60, failClosed: true } });
+      if (!decision.allowed) return decision.response;
+    } catch (err) {
+      console.error("[guard] fail closed:", err instanceof Error ? err.message : "unknown");
+      return json({ error: "Our service is temporarily unavailable. Please try again in a moment.", code: "guard_failed" }, 503);
+    }
     const { addonInitiateRoute } = await import("./usage.js");
     return addonInitiateRoute(request);
   }
@@ -151,7 +158,7 @@ export async function route(request: Request) {
   }
   if (pathname === "/api/cv/cover-letter") {
     const { coverLetterRoute } = await import("./cover-letter.js");
-    return withAiGuard(request, coverLetterRoute, { requireAuth: true, resource: "cover_letter", aiBucket: "cv_cover", checkAiBreaker: true, rateLimit: { purpose: "ai_minute", limit: 10, windowSeconds: 60, failClosed: true } }, pathname);
+    return withAiGuard(request, coverLetterRoute, { requireAuth: true, requireTurnstile: true, resource: "cover_letter", aiBucket: "cv_cover", checkAiBreaker: true, rateLimit: { purpose: "ai_minute", limit: 10, windowSeconds: 60, failClosed: true } }, pathname);
   }
   if (pathname === "/api/cv/resignation") {
     const { resignationRoute } = await import("./resignation.js");
@@ -163,7 +170,7 @@ export async function route(request: Request) {
   }
   if (pathname === "/api/mock-interview") {
     const { mockInterviewRoute } = await import("./mock-interview.js");
-    return withAiGuard(request, mockInterviewRoute, { requireAuth: true, checkAiBreaker: true, rateLimit: { purpose: "ai_minute", limit: 10, windowSeconds: 60, failClosed: true } }, pathname, 2);
+    return withAiGuard(request, mockInterviewRoute, { requireAuth: true, requireTurnstile: true, checkAiBreaker: true, rateLimit: { purpose: "ai_minute", limit: 10, windowSeconds: 60, failClosed: true } }, pathname, 2);
   }
   if (pathname === "/api/networking-events") {
     const { networkingEventsRoute } = await import("./networking-events.js");
@@ -184,9 +191,26 @@ export async function route(request: Request) {
   if (pathname === "/api/auth/signup" || pathname === "/api/auth/login" || pathname === "/api/auth/logout" || pathname === "/api/auth/me" || pathname === "/api/auth/unlock" || pathname === "/api/auth/verify" || pathname === "/api/auth/resend-verification" || pathname === "/api/auth/forgot-password" || pathname === "/api/auth/reset-password") {
     const { authRoute } = await import("./auth.js");
     const action = pathname.slice("/api/auth/".length) as "signup" | "login" | "logout" | "me" | "unlock" | "verify" | "resend-verification" | "forgot-password" | "reset-password";
+    const protectedAuth = action === "signup" || action === "login" || action === "forgot-password" || action === "reset-password" || action === "resend-verification";
+    if (protectedAuth) {
+      try {
+        const decision = await guard(request, { requireTurnstile: true, rateLimit: { purpose: "auth", limit: 20, windowSeconds: 60, failClosed: true } });
+        if (!decision.allowed) return decision.response;
+      } catch (err) {
+        console.error("[guard] fail closed:", err instanceof Error ? err.message : "unknown");
+        return json({ error: "Our service is temporarily unavailable. Please try again in a moment.", code: "guard_failed" }, 503);
+      }
+    }
     return authRoute(request, action);
   }
   if (pathname === "/api/payments/paynow/initiate") {
+    try {
+      const decision = await guard(request, { requireAuth: true, requireTurnstile: true, rateLimit: { purpose: "auth", limit: 10, windowSeconds: 60, failClosed: true } });
+      if (!decision.allowed) return decision.response;
+    } catch (err) {
+      console.error("[guard] fail closed:", err instanceof Error ? err.message : "unknown");
+      return json({ error: "Our service is temporarily unavailable. Please try again in a moment.", code: "guard_failed" }, 503);
+    }
     const { paynowInitiateRoute } = await import("./payments-paynow.js");
     return paynowInitiateRoute(request);
   }
@@ -225,5 +249,5 @@ export async function route(request: Request) {
   const handler = routes[pathname];
   if (!handler) return json({ error: "Not found", code: "not_found" }, 404);
   const aiBucket = pathname === "/api/cv/insights" ? "insights" : "cv_cover";
-  return withAiGuard(request, handler, { requireAuth: true, resource: "cv", aiBucket, checkAiBreaker: true, rateLimit: { purpose: "ai_minute", limit: 10, windowSeconds: 60, failClosed: true } }, pathname);
+  return withAiGuard(request, handler, { requireAuth: true, requireTurnstile: true, resource: "cv", aiBucket, checkAiBreaker: true, rateLimit: { purpose: "ai_minute", limit: 10, windowSeconds: 60, failClosed: true } }, pathname);
 }

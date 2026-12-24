@@ -3,6 +3,8 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { PhotoBanner, SiteFooter, SiteHeader } from "./SiteHeader";
 import { TERMS_VERSION } from "../lib/plan-config";
 import { useAuth } from "../lib/session";
+import { TurnstileField } from "./TurnstileField";
+import { turnstileHeaders } from "../lib/turnstile";
 
 const input = "w-full rounded-lg border border-navy-900/10 bg-white px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-gold-600";
 
@@ -61,7 +63,7 @@ export function AuthPage() {
         const response = await fetch("/api/auth/forgot-password", {
           method: "POST",
           credentials: "include",
-          headers: { "content-type": "application/json" },
+          headers: { "content-type": "application/json", ...turnstileHeaders() },
           body: JSON.stringify({ email }),
         });
         const payload = (await response.json().catch(() => ({}))) as { error?: string; message?: string };
@@ -72,7 +74,7 @@ export function AuthPage() {
         const response = await fetch("/api/auth/reset-password", {
           method: "POST",
           credentials: "include",
-          headers: { "content-type": "application/json" },
+          headers: { "content-type": "application/json", ...turnstileHeaders() },
           body: JSON.stringify({ token: resetToken, password }),
         });
         const payload = (await response.json().catch(() => ({}))) as { error?: string };
@@ -125,6 +127,7 @@ export function AuthPage() {
           )}
           {error && <p className="mt-4 text-sm text-red-800">{error}</p>}
           {notice && <p className="mt-4 text-sm text-navy-900/80">{notice}</p>}
+          <TurnstileField />
           {verifyToken && <button type="button" disabled={busy} className="mt-4 w-full rounded-xl bg-gold-600 py-3 text-sm font-semibold text-navy-950" onClick={() => void verifyFromLink()}>Verify email</button>}
           {auth.user && !auth.user.emailVerified && (
             <button type="button" className="mt-3 w-full rounded-xl bg-white py-3 text-sm font-semibold ring-1 ring-black/10" onClick={() => void fetch("/api/auth/resend-verification", { method: "POST", credentials: "include" }).then(() => setNotice("If this account still needs verification, a new email has been sent."))}>Resend verification email</button>

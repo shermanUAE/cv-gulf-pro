@@ -19,5 +19,8 @@ export async function flagsRoute(request: Request): Promise<Response> {
   if (request.method !== "GET" && request.method !== "HEAD") {
     return json({ error: "Method not allowed", code: "method" }, 405);
   }
-  return new Response(JSON.stringify(getFeatureFlags()), { status: 200, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
+  return new Response(JSON.stringify({
+    ...getFeatureFlags(),
+    turnstileSiteKey: process.env.TURNSTILE_SITE_KEY?.trim() || process.env.VITE_TURNSTILE_SITE_KEY?.trim() || "",
+  }), { status: 200, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
 }

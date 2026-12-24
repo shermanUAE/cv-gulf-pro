@@ -43,7 +43,7 @@ async function createSignedUpCookie(email: string, name = "Test Member"): Promis
   const res = await route(
     new Request("https://www.cvgulfpro.com/api/auth/signup", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "x-turnstile-token": `signup-${email}` },
       body: JSON.stringify({ name, email, password: "StrongPassword123!" }),
     }),
   );

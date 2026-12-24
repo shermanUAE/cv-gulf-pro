@@ -23,6 +23,7 @@ import { Terms } from "./components/Terms";
 import { TermsBanner } from "./components/TermsBanner";
 import { FeatureFlagsProvider } from "./lib/feature-flags";
 import { AuthProvider } from "./lib/session";
+import { TurnstileField } from "./components/TurnstileField";
 
 function ScrollToTop() {
   const { pathname } = useLocation();
@@ -45,6 +46,7 @@ export function App() {
       <BrowserRouter>
         <ScrollToTop />
         <TermsBanner />
+        <TurnstileField />
         <Routes>
           <Route path="/" element={<Landing />} />
           <Route path="/builder" element={<Builder />} />

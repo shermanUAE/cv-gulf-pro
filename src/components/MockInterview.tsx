@@ -6,6 +6,7 @@ import { MembershipModal } from "./MembershipModal";
 import { SiteFooter, SiteHeader } from "./SiteHeader";
 import { uaeSectors } from "../lib/options";
 import { useAuth } from "../lib/session";
+import { turnstileHeaders } from "../lib/turnstile";
 
 const CALL_SECONDS = 300;
 const AVATAR = "/images/mock-interviewer-avatar.jpg";
@@ -69,7 +70,7 @@ async function callApi<T>(body: Record<string, unknown>): Promise<T> {
   const response = await fetch("/api/mock-interview", {
     method: "POST",
     credentials: "include",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", ...turnstileHeaders() },
     body: JSON.stringify(body),
   });
   const payload = (await response.json().catch(() => ({}))) as T & { error?: string };
