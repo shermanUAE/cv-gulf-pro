@@ -1,30 +1,31 @@
-import { useEffect } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import { BrowserRouter, Route, Routes, useLocation } from "react-router-dom";
 import { Toaster } from "sonner";
-import { Applications } from "./components/Applications";
-import { AuthPage } from "./components/AuthPage";
-import { Builder } from "./components/Builder";
-import { CoverLetter } from "./components/CoverLetter";
-import { Dashboard } from "./components/Dashboard";
-import { Faq } from "./components/Faq";
-import { Insights } from "./components/Insights";
-import { Jobs } from "./components/Jobs";
 import { Landing } from "./components/Landing";
-import { MockInterview } from "./components/MockInterview";
-import { ResignationLetter } from "./components/ResignationLetter";
-import { Support } from "./components/Support";
-import { Toolkit } from "./components/Toolkit";
-import { UaeGuide } from "./components/UaeGuide";
 import { LocaleProvider, useLocale } from "./lib/i18n";
-import { AdminDashboard } from "./components/AdminDashboard";
-import { OverstayGuide } from "./components/OverstayGuide";
-import { Platinum } from "./components/Platinum";
-import { Terms } from "./components/Terms";
 import { NotFoundPage, PrivacyPage, RefundPage } from "./components/LegalPages";
 import { TermsBanner } from "./components/TermsBanner";
 import { FeatureFlagsProvider } from "./lib/feature-flags";
 import { AuthProvider } from "./lib/session";
 import { TurnstileField } from "./components/TurnstileField";
+
+const Applications = lazy(() => import("./components/Applications").then((mod) => ({ default: mod.Applications })));
+const AuthPage = lazy(() => import("./components/AuthPage").then((mod) => ({ default: mod.AuthPage })));
+const Builder = lazy(() => import("./components/Builder").then((mod) => ({ default: mod.Builder })));
+const CoverLetter = lazy(() => import("./components/CoverLetter").then((mod) => ({ default: mod.CoverLetter })));
+const Dashboard = lazy(() => import("./components/Dashboard").then((mod) => ({ default: mod.Dashboard })));
+const Faq = lazy(() => import("./components/Faq").then((mod) => ({ default: mod.Faq })));
+const Insights = lazy(() => import("./components/Insights").then((mod) => ({ default: mod.Insights })));
+const Jobs = lazy(() => import("./components/Jobs").then((mod) => ({ default: mod.Jobs })));
+const MockInterview = lazy(() => import("./components/MockInterview").then((mod) => ({ default: mod.MockInterview })));
+const ResignationLetter = lazy(() => import("./components/ResignationLetter").then((mod) => ({ default: mod.ResignationLetter })));
+const Support = lazy(() => import("./components/Support").then((mod) => ({ default: mod.Support })));
+const Toolkit = lazy(() => import("./components/Toolkit").then((mod) => ({ default: mod.Toolkit })));
+const UaeGuide = lazy(() => import("./components/UaeGuide").then((mod) => ({ default: mod.UaeGuide })));
+const AdminDashboard = lazy(() => import("./components/AdminDashboard").then((mod) => ({ default: mod.AdminDashboard })));
+const OverstayGuide = lazy(() => import("./components/OverstayGuide").then((mod) => ({ default: mod.OverstayGuide })));
+const Platinum = lazy(() => import("./components/Platinum").then((mod) => ({ default: mod.Platinum })));
+const Terms = lazy(() => import("./components/Terms").then((mod) => ({ default: mod.Terms })));
 
 function ScrollToTop() {
   const { pathname } = useLocation();
@@ -48,6 +49,7 @@ export function App() {
         <ScrollToTop />
         <TermsBanner />
         <TurnstileField />
+        <Suspense fallback={<div className="min-h-screen bg-sand-50" />}>
         <Routes>
           <Route path="/" element={<Landing />} />
           <Route path="/builder" element={<Builder />} />
@@ -74,6 +76,7 @@ export function App() {
           <Route path="/admin" element={<AdminDashboard />} />
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
+        </Suspense>
       </BrowserRouter>
       </AuthProvider>
       </FeatureFlagsProvider>

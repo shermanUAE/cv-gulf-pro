@@ -22,7 +22,14 @@ export const HERO_SLIDES: HeroSlide[] = [
   { src: "/images/hero-slider/10-abu-dhabi-skyline.jpg", stem: "10-abu-dhabi-skyline", alt: "Aerial view of the Abu Dhabi Corniche and city skyline", landmark: "Abu Dhabi Skyline", emirate: "Abu Dhabi" },
 ];
 
-function slideSources(stem: string) {
+function slideSources(stem: string, mobileOnly = false) {
+  if (mobileOnly) {
+    return {
+      avif: `/images/hero-slider/${stem}-480.avif 480w, /images/hero-slider/${stem}-640.avif 640w`,
+      webp: `/images/hero-slider/${stem}-480.webp 480w, /images/hero-slider/${stem}-640.webp 640w`,
+      jpg: `/images/hero-slider/${stem}-480.jpg`,
+    };
+  }
   return {
     avif: `/images/hero-slider/${stem}-480.avif 480w, /images/hero-slider/${stem}-640.avif 640w, /images/hero-slider/${stem}-1280.avif 1280w, /images/hero-slider/${stem}-1920.avif 1920w`,
     webp: `/images/hero-slider/${stem}-480.webp 480w, /images/hero-slider/${stem}-640.webp 640w, /images/hero-slider/${stem}-1280.webp 1280w, /images/hero-slider/${stem}-1920.webp 1920w`,
@@ -55,12 +62,12 @@ export function HeroSlider({ intervalMs = 8500 }: { intervalMs?: number }) {
 
   useEffect(() => {
     const show = () => setReady(true);
-    const idle = window.requestIdleCallback?.(show, { timeout: 1200 });
-    const fallback = window.setTimeout(show, 400);
-    return () => {
-      if (idle) window.cancelIdleCallback?.(idle);
-      window.clearTimeout(fallback);
+    const onLoad = () => {
+      window.requestIdleCallback?.(show, { timeout: 1500 }) ?? window.setTimeout(show, 200);
     };
+    if (document.readyState === "complete") onLoad();
+    else window.addEventListener("load", onLoad, { once: true });
+    return () => window.removeEventListener("load", onLoad);
   }, []);
 
   useEffect(() => {
@@ -85,11 +92,14 @@ export function HeroSlider({ intervalMs = 8500 }: { intervalMs?: number }) {
       {HERO_SLIDES.map((slide, idx) => {
         if (idx !== 0 && !ready) return null;
         const isActive = idx === index;
-        const sources = slideSources(slide.stem);
         const eager = idx === 0;
+        const sources = slideSources(slide.stem);
+        const mobile = slideSources(slide.stem, true);
         return (
           <picture key={slide.src}>
+            {eager && <source type="image/avif" media="(max-width: 768px)" srcSet={mobile.avif} sizes="100vw" />}
             <source type="image/avif" srcSet={sources.avif} sizes="100vw" />
+            {eager && <source type="image/webp" media="(max-width: 768px)" srcSet={mobile.webp} sizes="100vw" />}
             <source type="image/webp" srcSet={sources.webp} sizes="100vw" />
             <img
               src={eager ? `/images/hero-slider/${slide.stem}-480.jpg` : sources.jpg}

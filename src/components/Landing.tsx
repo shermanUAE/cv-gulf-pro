@@ -150,7 +150,7 @@ function FeatureCard({ title, body }: { title: string; body: string }) {
 function TemplateCard({ id, name, image, body }: { id: string; name: string; image: string; body: string }) {
   return (
     <Link to={`/builder?template=${id}`} className="group flex h-full flex-col rounded-2xl bg-white p-4 text-navy-900 no-underline shadow-sm ring-1 ring-black/5">
-      <img src={image} alt={`${name} CV preview`} className="aspect-[3/4] w-full rounded-xl object-cover object-top ring-1 ring-black/5" />
+      <img src={image} alt={`${name} CV preview`} width={720} height={960} loading="lazy" decoding="async" className="aspect-[3/4] w-full rounded-xl object-cover object-top ring-1 ring-black/5" />
       <h3 className="font-display mt-4 text-2xl">{name}</h3>
       <p className="mt-2 flex-1 text-sm leading-relaxed text-navy-900/65">{body}</p>
     </Link>
