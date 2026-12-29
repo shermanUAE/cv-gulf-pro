@@ -2,4 +2,4 @@ User-agent: *
 Allow: /
 Disallow: /api/
 
-Sitemap: https://cvgulfpro.com/sitemap.xml
+Sitemap: https://www.cvgulfpro.com/sitemap.xml

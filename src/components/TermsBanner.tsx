@@ -23,7 +23,7 @@ export function TermsBanner() {
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (!active || !data) return;
-        if (data.termsVersionAccepted !== TERMS_VERSION) {
+        if (data.termsVersionAccepted && data.termsVersionAccepted !== TERMS_VERSION) {
           setNeedsConsent(true);
         }
       })

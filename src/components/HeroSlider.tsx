@@ -3,23 +3,32 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 
 export interface HeroSlide {
   src: string;
+  stem: string;
   alt: string;
   landmark: string;
   emirate: string;
 }
 
 export const HERO_SLIDES: HeroSlide[] = [
-  { src: "/images/hero-slider/01-emirates-palace.jpg", alt: "Emirates Palace overlooking the Arabian Gulf in Abu Dhabi", landmark: "Emirates Palace", emirate: "Abu Dhabi" },
-  { src: "/images/hero-slider/02-dubai-frame.jpg", alt: "Dubai Frame golden landmark in Zabeel Park", landmark: "Dubai Frame", emirate: "Dubai" },
-  { src: "/images/hero-slider/03-burj-al-arab.jpg", alt: "Burj Al Arab luxury sail-shaped hotel on Jumeirah beach", landmark: "Burj Al Arab", emirate: "Dubai" },
-  { src: "/images/hero-slider/04-abu-dhabi-corniche.jpg", alt: "Abu Dhabi Corniche skyline with the UAE flag", landmark: "Abu Dhabi Corniche", emirate: "Abu Dhabi" },
-  { src: "/images/hero-slider/05-souk-al-bahar.jpg", alt: "Souk Al Bahar waterfront promenade in Downtown Dubai", landmark: "Souk Al Bahar", emirate: "Dubai" },
-  { src: "/images/hero-slider/06-al-fahidi.jpg", alt: "Al Fahidi Historical Neighbourhood wind towers in Dubai", landmark: "Al Fahidi Historic District", emirate: "Dubai" },
-  { src: "/images/hero-slider/07-sheikh-zayed-mosque.jpg", alt: "Sheikh Zayed Grand Mosque reflecting pools at dusk", landmark: "Sheikh Zayed Grand Mosque", emirate: "Abu Dhabi" },
-  { src: "/images/hero-slider/08-etihad-towers.jpg", alt: "Etihad Towers skyline with the UAE flag in Abu Dhabi", landmark: "Etihad Towers", emirate: "Abu Dhabi" },
-  { src: "/images/hero-slider/09-zayed-national-museum.jpg", alt: "Zayed National Museum architectural wings on Saadiyat Island", landmark: "Zayed National Museum", emirate: "Abu Dhabi" },
-  { src: "/images/hero-slider/10-abu-dhabi-skyline.jpg", alt: "Aerial view of the Abu Dhabi Corniche and city skyline", landmark: "Abu Dhabi Skyline", emirate: "Abu Dhabi" },
+  { src: "/images/hero-slider/01-emirates-palace.jpg", stem: "01-emirates-palace", alt: "Emirates Palace overlooking the Arabian Gulf in Abu Dhabi", landmark: "Emirates Palace", emirate: "Abu Dhabi" },
+  { src: "/images/hero-slider/02-dubai-frame.jpg", stem: "02-dubai-frame", alt: "Dubai Frame golden landmark in Zabeel Park", landmark: "Dubai Frame", emirate: "Dubai" },
+  { src: "/images/hero-slider/03-burj-al-arab.jpg", stem: "03-burj-al-arab", alt: "Burj Al Arab luxury sail-shaped hotel on Jumeirah beach", landmark: "Burj Al Arab", emirate: "Dubai" },
+  { src: "/images/hero-slider/04-abu-dhabi-corniche.jpg", stem: "04-abu-dhabi-corniche", alt: "Abu Dhabi Corniche skyline with the UAE flag", landmark: "Abu Dhabi Corniche", emirate: "Abu Dhabi" },
+  { src: "/images/hero-slider/05-souk-al-bahar.jpg", stem: "05-souk-al-bahar", alt: "Souk Al Bahar waterfront promenade in Downtown Dubai", landmark: "Souk Al Bahar", emirate: "Dubai" },
+  { src: "/images/hero-slider/06-al-fahidi.jpg", stem: "06-al-fahidi", alt: "Al Fahidi Historical Neighbourhood wind towers in Dubai", landmark: "Al Fahidi Historic District", emirate: "Dubai" },
+  { src: "/images/hero-slider/07-sheikh-zayed-mosque.jpg", stem: "07-sheikh-zayed-mosque", alt: "Sheikh Zayed Grand Mosque reflecting pools at dusk", landmark: "Sheikh Zayed Grand Mosque", emirate: "Abu Dhabi" },
+  { src: "/images/hero-slider/08-etihad-towers.jpg", stem: "08-etihad-towers", alt: "Etihad Towers skyline with the UAE flag in Abu Dhabi", landmark: "Etihad Towers", emirate: "Abu Dhabi" },
+  { src: "/images/hero-slider/09-zayed-national-museum.jpg", stem: "09-zayed-national-museum", alt: "Zayed National Museum architectural wings on Saadiyat Island", landmark: "Zayed National Museum", emirate: "Abu Dhabi" },
+  { src: "/images/hero-slider/10-abu-dhabi-skyline.jpg", stem: "10-abu-dhabi-skyline", alt: "Aerial view of the Abu Dhabi Corniche and city skyline", landmark: "Abu Dhabi Skyline", emirate: "Abu Dhabi" },
 ];
+
+function slideSources(stem: string) {
+  return {
+    avif: `/images/hero-slider/${stem}-640.avif 640w, /images/hero-slider/${stem}-1280.avif 1280w, /images/hero-slider/${stem}-1920.avif 1920w`,
+    webp: `/images/hero-slider/${stem}-640.webp 640w, /images/hero-slider/${stem}-1280.webp 1280w, /images/hero-slider/${stem}-1920.webp 1920w`,
+    jpg: `/images/hero-slider/${stem}-1280.jpg`,
+  };
+}
 
 export function HeroSlider({ intervalMs = 8500 }: { intervalMs?: number }) {
   const [index, setIndex] = useState(0);
@@ -64,19 +73,28 @@ export function HeroSlider({ intervalMs = 8500 }: { intervalMs?: number }) {
     >
       {HERO_SLIDES.map((slide, idx) => {
         const isActive = idx === index;
-        const shouldEagerLoad = idx <= 1 || isActive || idx === (index + 1) % HERO_SLIDES.length;
+        const sources = slideSources(slide.stem);
+        const eager = idx === 0;
         return (
-          <img
-            key={slide.src}
-            src={slide.src}
-            alt={slide.alt}
-            loading={shouldEagerLoad ? "eager" : "lazy"}
-            decoding="async"
-            aria-hidden={!isActive}
-            className={`pointer-events-none absolute inset-0 h-full w-full object-cover object-center transition-opacity duration-[1200ms] ease-in-out ${
-              isActive ? "opacity-100" : "opacity-0"
-            }`}
-          />
+          <picture key={slide.src}>
+            <source type="image/avif" srcSet={sources.avif} sizes="100vw" />
+            <source type="image/webp" srcSet={sources.webp} sizes="100vw" />
+            <img
+              src={sources.jpg}
+              srcSet={`/images/hero-slider/${slide.stem}-640.jpg 640w, /images/hero-slider/${slide.stem}-1280.jpg 1280w, /images/hero-slider/${slide.stem}-1920.jpg 1920w`}
+              sizes="100vw"
+              alt={slide.alt}
+              width={1920}
+              height={1080}
+              loading={eager ? "eager" : "lazy"}
+              fetchPriority={eager ? "high" : "low"}
+              decoding="async"
+              aria-hidden={!isActive}
+              className={`pointer-events-none absolute inset-0 h-full w-full object-cover object-center transition-opacity duration-[1200ms] ease-in-out ${
+                isActive ? "opacity-100" : "opacity-0"
+              }`}
+            />
+          </picture>
         );
       })}
 
@@ -96,7 +114,7 @@ export function HeroSlider({ intervalMs = 8500 }: { intervalMs?: number }) {
             type="button"
             onClick={prev}
             aria-label="Previous UAE landmark"
-            className="grid size-8 place-items-center rounded-full bg-black/45 text-sand-50 backdrop-blur-sm ring-1 ring-white/20 transition hover:bg-black/70"
+            className="grid size-11 place-items-center rounded-full bg-black/45 text-sand-50 backdrop-blur-sm ring-1 ring-white/20 transition hover:bg-black/70"
           >
             <ChevronLeft className="size-4" />
           </button>
@@ -110,7 +128,7 @@ export function HeroSlider({ intervalMs = 8500 }: { intervalMs?: number }) {
                 aria-selected={idx === index}
                 aria-label={`Show ${slide.landmark}`}
                 onClick={() => setIndex(idx)}
-                className={`h-1.5 rounded-full transition-all ${
+                className={`min-h-11 min-w-11 rounded-full transition-all ${
                   idx === index ? "w-5 bg-gold-600" : "w-1.5 bg-white/40 hover:bg-white/75"
                 }`}
               />
@@ -121,7 +139,7 @@ export function HeroSlider({ intervalMs = 8500 }: { intervalMs?: number }) {
             type="button"
             onClick={next}
             aria-label="Next UAE landmark"
-            className="grid size-8 place-items-center rounded-full bg-black/45 text-sand-50 backdrop-blur-sm ring-1 ring-white/20 transition hover:bg-black/70"
+            className="grid size-11 place-items-center rounded-full bg-black/45 text-sand-50 backdrop-blur-sm ring-1 ring-white/20 transition hover:bg-black/70"
           >
             <ChevronRight className="size-4" />
           </button>

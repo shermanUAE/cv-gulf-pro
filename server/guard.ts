@@ -52,12 +52,25 @@ const ALLOWED_ORIGINS = [
   "http://127.0.0.1:5173",
 ];
 
+function isProjectPreviewOrigin(origin: string): boolean {
+  try {
+    const url = new URL(origin);
+    if (url.protocol !== "https:") return false;
+    const host = url.hostname.toLowerCase();
+    const deploymentHost = process.env.VERCEL_URL?.trim().toLowerCase();
+    if (deploymentHost && host === deploymentHost) return true;
+    // This Vercel project's preview hosts are named uae-cv-generator-*.vercel.app
+    return /^uae-cv-generator(?:-[a-z0-9-]+)?\.vercel\.app$/.test(host);
+  } catch {
+    return false;
+  }
+}
+
 function isAllowedOrigin(request: Request): boolean {
   const origin = request.headers.get("origin");
   if (!origin) return true; // Same-origin or server-to-server call without Origin header
   if (ALLOWED_ORIGINS.includes(origin)) return true;
-  // Allow Vercel preview deployments for this project
-  if (/^https:\/\/[a-z0-9-]+\.vercel\.app$/i.test(origin)) return true;
+  if (isProjectPreviewOrigin(origin)) return true;
   return false;
 }
 

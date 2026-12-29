@@ -120,20 +120,17 @@ describe("API routes", () => {
     expect(body.code).toBe("invalid");
   });
 
-  test("Paynow stays in demo mode until credentials exist", async () => {
-    const response = await route(
+  test("legacy demo checkout endpoints return 410", async () => {
+    const create = await route(
       new Request("http://local/api/checkout/create-session", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({}),
       }),
     );
-    expect(response.status).toBe(200);
-    const body = (await response.json()) as { mode: string; paynowConfigured: boolean; demoAvailable: boolean; redirectUrl: string | null };
-    expect(body.mode).toBe("demo");
-    expect(body.paynowConfigured).toBe(false);
-    expect(body.demoAvailable).toBe(true);
-    expect(body.redirectUrl).toBeNull();
+    expect(create.status).toBe(410);
+    const verify = await route(new Request("http://local/api/checkout/verify?reference=preview"));
+    expect(verify.status).toBe(410);
   });
 
   test("job search does not invent listings when Firecrawl is unset", async () => {

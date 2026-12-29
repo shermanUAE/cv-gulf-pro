@@ -26,6 +26,13 @@ describe("Hero slider images", () => {
     for (const name of EXPECTED) {
       expect(source).toContain(`/images/hero-slider/${name}`);
       expect(existsSync(join(process.cwd(), "public/images/hero-slider", name))).toBe(true);
+      const stem = name.replace(/\.jpg$/, "");
+      expect(existsSync(join(process.cwd(), "public/images/hero-slider", `${stem}-1280.webp`))).toBe(true);
+      expect(existsSync(join(process.cwd(), "public/images/hero-slider", `${stem}-1280.avif`))).toBe(true);
+      expect(existsSync(join(process.cwd(), "public/images/hero-slider", `${stem}-1280.jpg`))).toBe(true);
     }
+    expect(source).toContain("image/webp");
+    expect(source).toContain("image/avif");
+    expect(source).toContain('loading={eager ? "eager" : "lazy"}');
   });
 });
