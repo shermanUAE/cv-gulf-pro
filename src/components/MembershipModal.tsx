@@ -2,6 +2,8 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { DEFAULT_PLAN_CONFIG } from "../lib/plan-config";
 import type { SessionUser } from "../lib/session";
+import { useLocale } from "../lib/i18n";
+import { legalCopy } from "../lib/ui-copy";
 
 const chargeLabel = `AED ${DEFAULT_PLAN_CONFIG.memberPriceAed} (charged as USD ${DEFAULT_PLAN_CONFIG.memberPriceUsd.toFixed(2)})`;
 
@@ -29,6 +31,8 @@ export function MembershipModal({
   error: string | null;
   onSubmit: (input: { mode: "signup" | "login" | "unlock"; name: string; email: string; password: string }) => void;
 }) {
+  const { locale } = useLocale();
+  const legal = legalCopy(locale);
   const [mode, setMode] = useState<"signup" | "login">("signup");
   const [name, setName] = useState("");
   const [email, setEmail] = useState(user?.email ?? "");
@@ -65,6 +69,7 @@ export function MembershipModal({
             {busy ? "Starting PayNow checkout…" : user ? `Proceed to ${chargeLabel} PayNow Checkout` : mode === "signup" ? "Create account & proceed to PayNow" : "Log in & proceed to PayNow"}
           </button>
           <button type="button" className="rounded-xl bg-white px-6 py-3 text-sm ring-1 ring-black/10" onClick={onClose}>Not now</button>
+          <p className="text-xs text-navy-900/70">{legal.checkoutRefund} <Link to="/refund" className="font-semibold text-gold-700 underline" onClick={onClose}>{locale === "ar" ? "سياسة الاسترداد" : "Refund policy"}</Link> · <Link to="/privacy" className="font-semibold text-gold-700 underline" onClick={onClose}>{locale === "ar" ? "الخصوصية" : "Privacy"}</Link></p>
           <Link to="/support" className="text-xs font-semibold text-gold-700" onClick={onClose}>Questions about 49 AED Lifetime Access? Contact support@cvgulfpro.com</Link>
         </div>
       </div>

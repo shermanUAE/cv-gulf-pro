@@ -1,7 +1,14 @@
 import { DEFAULT_PLAN_CONFIG, SUPPORT_EMAIL, TERMS_VERSION, type PlanConfig } from "./plan-config";
 import type { Locale } from "./i18n";
 
-export function landingCopy(locale: Locale) {
+export function landingCopy(locale: Locale, whatsappConfigured = false) {
+  const whatsappItem = whatsappConfigured
+    ? locale === "ar"
+      ? "تنبيهات وظائف عبر واتساب"
+      : "WhatsApp job alerts"
+    : locale === "ar"
+      ? "تنبيهات وظائف عبر واتساب (قريبًا)"
+      : "WhatsApp job alerts (coming soon)";
   if (locale === "ar") {
     return {
       eyebrow: "مصمم لمحترفي الإمارات ودول الخليج",
@@ -50,9 +57,9 @@ export function landingCopy(locale: Locale) {
         "قوالب كلاسيكي وعصري وإبداعي",
         "مساعد الكتابة بالذكاء الاصطناعي",
         "وظائف إماراتية مطابقة مباشرة",
-        "تنبيهات وظائف عبر واتساب",
+        whatsappItem,
       ],
-      pricingNote: "التنزيل يطلب وصولًا مدى الحياة. يمكنك فتح الملفات على هذا الجهاز بينما يُستكمل الدفع.",
+      pricingNote: "التنزيل يطلب وصولًا مدى الحياة على حسابك.",
     };
   }
   return {
@@ -102,14 +109,32 @@ export function landingCopy(locale: Locale) {
       "Classic, Modern, and Creative templates",
       "AI writing assistant",
       "Live matched UAE jobs",
-      "WhatsApp job alerts",
+      whatsappItem,
     ],
-    pricingNote: "Downloads ask for lifetime access. You can unlock files on this device while checkout is being finished.",
+    pricingNote: "Downloads ask for lifetime access on your account.",
   };
 }
 
-export function faqCopy(locale: Locale) {
+export function faqCopy(locale: Locale, whatsappConfigured = false) {
   const c = DEFAULT_PLAN_CONFIG;
+  const whatsappIncluded = whatsappConfigured
+    ? locale === "ar"
+      ? "وتنبيهات واتساب"
+      : "WhatsApp job alerts"
+    : locale === "ar"
+      ? "وتنبيهات واتساب (قريبًا)"
+      : "WhatsApp job alerts (coming soon)";
+  const whatsappFaq = whatsappConfigured
+    ? locale === "ar"
+      ? { q: "كيف تعمل تنبيهات واتساب؟", a: "يمكن لأعضاء مدى الحياة حفظ رقم هاتف إماراتي والأدوار المستهدفة ووتيرة الرسائل. تُرسل الرسائل بعد تشغيل التنبيهات." }
+      : { q: "How do WhatsApp job alerts work?", a: "Lifetime members can save a UAE mobile number, target roles, and how often to hear from us. Messages are sent after alerts are switched on." }
+    : locale === "ar"
+      ? { q: "كيف تعمل تنبيهات واتساب؟", a: "تنبيهات واتساب قادمة قريبًا. لن تُرسل أي رسالة حتى يتم تشغيل الخدمة." }
+      : { q: "How do WhatsApp job alerts work?", a: "WhatsApp job alerts are coming soon. No message is sent until the service is switched on." };
+  const refundFaq =
+    locale === "ar"
+      ? { q: "هل يمكنني استرداد المبلغ؟", a: "نعم. ضمان استرداد لمدة ١٤ يومًا دون طرح أسئلة. التفاصيل في صفحة الاسترداد، وهي مسودة بانتظار موافقة المالك." }
+      : { q: "Can I get a refund?", a: "Yes. There is a 14-day money-back guarantee, no questions asked. See the Refund page. That page is a draft awaiting owner approval." };
   if (locale === "ar") {
     return {
       eyebrow: "الأسئلة الشائعة",
@@ -123,12 +148,13 @@ export function faqCopy(locale: Locale) {
         { q: "كيف يعمل مساعد الكتابة؟", a: "أخبره بالدور المستهدف والقطاع وبعض الحقائق. يصوغ عنوانًا وملخصًا ومهارات ونقاطًا لتراجعها. لن يخترع أصحاب عمل أو أرقامًا." },
         { q: "ما مدى حداثة إرشاد الرواتب؟", a: "الأرقام تقديرات مولَّدة بالذكاء الاصطناعي وليست مسحًا موثّقًا للرواتب. أكّدها مع أصحاب العمل والتقارير المنشورة الحالية." },
         { q: "ما قوالب السيرة المشمولة؟", a: "ثلاثة: كلاسيكي، عصري، وإبداعي. كلاسيكي تخطيط تنفيذي بعمود واحد. عصري شريط جانبي بعمودين. إبداعي ترويسة تحريرية غير متماثلة. كل قالب يمكن أن يكون بالعربية أو الإنجليزية." },
-        { q: "ماذا يشمل مبلغ ٤٩ درهمًا مرة واحدة؟", a: `وصول مدى الحياة على حسابك: حتى ${c.cvLifetimeCap} تنزيل للسيرة الذاتية (استخدام عادل) بصيغة PDF وWord بالعربية والإنجليزية، والقوالب كلاسيكي وعصري وإبداعي، ومساعد الكتابة، والوظائف الإماراتية المطابقة، وتنبيهات واتساب، ومقابلة تجريبية واحدة مشمولة ثم مقابلات إضافية مدفوعة. لا يوجد اشتراك.` },
+        { q: "ماذا يشمل مبلغ ٤٩ درهمًا مرة واحدة؟", a: `وصول مدى الحياة على حسابك: حتى ${c.cvLifetimeCap} تنزيل للسيرة الذاتية (استخدام عادل) بصيغة PDF وWord بالعربية والإنجليزية، والقوالب كلاسيكي وعصري وإبداعي، ومساعد الكتابة، والوظائف الإماراتية المطابقة، ${whatsappIncluded}، ومقابلة تجريبية واحدة مشمولة ثم مقابلات إضافية مدفوعة. لا يوجد اشتراك.` },
         { q: "كيف أصل إلى الدعم؟", a: `راسل ${SUPPORT_EMAIL} أو استخدم النموذج في صفحة الدعم. نرد خلال ساعات العمل في الإمارات، من الأحد إلى الخميس، ٩:٠٠–١٨:٠٠ بتوقيت الخليج، وعادة خلال يوم عمل واحد.` },
-        { q: "هل يمكنني تنزيل PDF وWord قبل الدفع؟", a: "يمكنك البناء والمعاينة مجانًا. يفتح التنزيل نافذة الوصول مدى الحياة مقابل ٤٩ درهمًا. بينما يُستكمل الدفع، يمكنك فتح الملفات على هذا الجهاز لتجربتها. هذا الفتح ليس دفعة مكتملة." },
+        { q: "هل يمكنني تنزيل PDF وWord قبل الدفع؟", a: "يمكنك البناء والمعاينة مجانًا. يفتح التنزيل نافذة الوصول مدى الحياة مقابل ٤٩ درهمًا على حسابك." },
         { q: "هل رسالة التغطية مجانية؟", a: "نعم. أنشئ رسالة تغطية وعدّلها وانسخها ونزّلها دون دفعة الوصول مدى الحياة." },
         { q: "هل قوائم الوظائف مباشرة؟", a: "تعرض وظائف الإمارات المباشرة الأدوار المجمّعة من لوحات الإمارات العامة عندما يتوفر البحث. إذا لم يتوفر البحث بعد، تبقى الصفحة فارغة بدل عرض أدوار مختلقة." },
-        { q: "كيف تعمل تنبيهات واتساب؟", a: "يمكن لأعضاء مدى الحياة حفظ رقم هاتف إماراتي والأدوار المستهدفة ووتيرة الرسائل. تُرسل الرسائل فقط بعد تشغيل التنبيهات بالكامل." },
+        whatsappFaq,
+        refundFaq,
       ],
     };
   }
@@ -144,12 +170,13 @@ export function faqCopy(locale: Locale) {
       { q: "How does the writing assistant work?", a: "Tell it the target role, sector, and a few facts. It drafts a headline, summary, skills, and bullets for you to review. It will not invent employers or metrics." },
       { q: "How current is the salary guidance?", a: "Figures are AI-generated estimates, not a verified salary survey. Confirm them with employers and current published reports." },
       { q: "Which CV templates are included?", a: "Three: Classic, Modern, and Creative. Classic is a single-column executive layout. Modern is a two-column sidebar. Creative uses an asymmetric editorial header. Each one can be English or Arabic." },
-      { q: "What is included in the 49 AED once-off?", a: `Lifetime access on your account: up to ${c.cvLifetimeCap} CV downloads (fair use) in English and Arabic PDF and Word, Classic, Modern, and Creative, the writing assistant, live matched UAE jobs, WhatsApp job alerts, and ${c.includedMockInterviews} included mock interview, then paid extras. There is no subscription.` },
+      { q: "What is included in the 49 AED once-off?", a: `Lifetime access on your account: up to ${c.cvLifetimeCap} CV downloads (fair use) in English and Arabic PDF and Word, Classic, Modern, and Creative, the writing assistant, live matched UAE jobs, ${whatsappIncluded}, and ${c.includedMockInterviews} included mock interview, then paid extras. There is no subscription.` },
       { q: "How do I reach support?", a: `Email ${SUPPORT_EMAIL} or use the form on the Support page. We reply during UAE business hours, Sunday to Thursday, 9:00–18:00 Gulf Standard Time, usually within one business day.` },
-      { q: "Can I download PDF and Word before paying?", a: "You can build and preview for free. Download opens the 49 AED lifetime access window. While checkout is being finished, you can unlock files on this device to try them. That unlock is not a completed payment." },
+      { q: "Can I download PDF and Word before paying?", a: "You can build and preview for free. Download opens the 49 AED lifetime access window on your account." },
       { q: "Is the cover letter free?", a: "Yes. Generate, edit, copy, and download a cover letter without the lifetime payment." },
       { q: "Are the job lists live?", a: "Live UAE Jobs shows roles gathered from public UAE boards when search is available. If search is not available yet, the page stays empty rather than showing made-up roles." },
-      { q: "How do WhatsApp job alerts work?", a: "Lifetime members can save a UAE mobile number, target roles, and how often to hear from us. Messages are sent only after alerts are fully switched on." },
+      whatsappFaq,
+      refundFaq,
     ],
   };
 }

@@ -7,29 +7,28 @@ import { useLocale, type Locale } from "../lib/i18n";
 import { legalDisclaimer } from "../lib/uae-guide";
 import { useFeatureFlags } from "../lib/feature-flags";
 import { useAuth } from "../lib/session";
-
-const primaryLinks = [
-  { to: "/builder", label: "CV Builder" },
-  { to: "/jobs", label: "Live UAE Jobs" },
-  { to: "/salary-guide", label: "Salary Guide" },
-  { to: "/mock-interview", label: "Mock Interview" },
-];
-
-const toolLinks = [
-  { to: "/cover-letter", label: "Cover Letter" },
-  { to: "/resignation-letter", label: "Resignation Letter" },
-  { to: "/uae-guide", label: "UAE Relocation Guide" },
-  { to: "/toolkit", label: "Free Job Toolkit" },
-  { to: "/applications", label: "My Applications" },
-  { to: "/faq", label: "FAQ" },
-  { to: "/support", label: "Support" },
-];
-
-const allMobileLinks = [...primaryLinks, ...toolLinks];
+import { footerCopy, headerCopy } from "../lib/ui-copy";
 
 export function SiteHeader({ children }: { children?: ReactNode }) {
   const [open, setOpen] = useState(false);
   const { locale, setLocale } = useLocale();
+  const copy = headerCopy(locale);
+  const primaryLinks = [
+    { to: "/builder", label: copy.builder },
+    { to: "/jobs", label: copy.jobs },
+    { to: "/salary-guide", label: copy.salary },
+    { to: "/mock-interview", label: copy.interview },
+  ];
+  const toolLinks = [
+    { to: "/cover-letter", label: copy.cover },
+    { to: "/resignation-letter", label: copy.resignation },
+    { to: "/uae-guide", label: copy.guide },
+    { to: "/toolkit", label: copy.toolkit },
+    { to: "/applications", label: copy.applications },
+    { to: "/faq", label: copy.faq },
+    { to: "/support", label: copy.support },
+  ];
+  const allMobileLinks = [...primaryLinks, ...toolLinks];
   const auth = useAuth();
   const flags = useFeatureFlags();
   const { pathname } = useLocation();
@@ -39,13 +38,13 @@ export function SiteHeader({ children }: { children?: ReactNode }) {
   const account = auth.user ? (
     <div className="flex flex-wrap items-center gap-2">
       <Link to="/dashboard" className="max-w-36 truncate text-xs font-semibold text-navy-900 hover:text-gold-700" onClick={() => setOpen(false)}>{auth.user.name}</Link>
-      {auth.user.unlocked && <span className="rounded-full bg-gold-600/20 px-2 py-0.5 text-[10px] font-semibold text-gold-700">Lifetime</span>}
-      <button type="button" className="text-xs font-semibold text-muted-foreground hover:text-navy-900" onClick={() => void auth.logout()}>Sign out</button>
+      {auth.user.unlocked && <span className="rounded-full bg-gold-600/20 px-2 py-0.5 text-[10px] font-semibold text-gold-700">{copy.lifetime}</span>}
+      <button type="button" className="min-h-11 text-xs font-semibold text-navy-900/70 hover:text-navy-900" onClick={() => void auth.logout()}>{copy.signOut}</button>
     </div>
   ) : (
     <div className="flex items-center gap-3 text-xs font-semibold">
-      <Link to="/login" className="text-navy-900 hover:text-gold-700" onClick={() => setOpen(false)}>Log in</Link>
-      <Link to="/signup" className="rounded-full bg-navy-900 px-3.5 py-1.5 text-sand-50 hover:bg-navy-900/90" onClick={() => setOpen(false)}>Sign up</Link>
+      <Link to="/login" className="inline-flex min-h-11 items-center text-navy-900 hover:text-gold-700" onClick={() => setOpen(false)}>{copy.login}</Link>
+      <Link to="/signup" className="inline-flex min-h-11 items-center rounded-full bg-navy-900 px-3.5 py-1.5 text-sand-50 hover:bg-navy-900/90" onClick={() => setOpen(false)}>{copy.signup}</Link>
     </div>
   );
 
@@ -67,12 +66,12 @@ export function SiteHeader({ children }: { children?: ReactNode }) {
                 `rounded-full px-3 py-1.5 text-xs font-semibold transition-colors ${isActive ? "bg-navy-900 text-sand-50" : "bg-gold-600 text-navy-950 hover:bg-gold-600/90"}`
               }
             >
-              Dashboard
+              {copy.dashboard}
             </NavLink>
           )}
           {flags.platinumWaitlist && (
             <NavLink to="/platinum" className={({ isActive }) => `py-2 transition-colors duration-200 hover:text-gold-700 ${isActive ? "font-semibold text-navy-900" : ""}`}>
-              Platinum (Coming Soon)
+              {copy.platinum}
             </NavLink>
           )}
           {primaryLinks.map((item) => (
@@ -92,14 +91,14 @@ export function SiteHeader({ children }: { children?: ReactNode }) {
                 type="button"
                 className={`inline-flex items-center gap-1 py-2 text-sm font-medium transition-colors hover:text-gold-700 ${toolActive ? "font-semibold text-navy-900" : "text-muted-foreground"}`}
               >
-                Career Tools
+                {copy.tools}
                 <ChevronDown className="size-3.5" />
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               {flags.overstayGuide && (
               <DropdownMenuItem onSelect={() => navigate("/uae-overstay-fines")}>
-                Overstay &amp; Fines
+                {copy.overstay}
               </DropdownMenuItem>
             )}
             {toolLinks.map((item) => (
@@ -113,14 +112,14 @@ export function SiteHeader({ children }: { children?: ReactNode }) {
 
         <div className="flex shrink-0 items-center gap-3">
           <div className="hidden sm:block">{account}</div>
-          <div role="group" aria-label="Interface language" className="flex rounded-full bg-sand-100 p-0.5 text-xs">
+          <div role="group" aria-label={copy.language} className="flex rounded-full bg-sand-100 p-0.5 text-xs">
             {(["en", "ar"] as Locale[]).map((item) => (
               <button key={item} type="button" aria-pressed={locale === item} className={`rounded-full px-2 py-1 ${locale === item ? "bg-white font-semibold" : ""}`} onClick={() => setLocale(item)}>
                 {item === "en" ? "EN" : "ع"}
               </button>
             ))}
           </div>
-          <Button variant="ghost" size="icon" className="lg:hidden" aria-label={open ? "Close menu" : "Open menu"} aria-expanded={open} onClick={() => setOpen(!open)}>
+          <Button variant="ghost" size="icon" className="lg:hidden min-h-11 min-w-11" aria-label={open ? copy.closeMenu : copy.openMenu} aria-expanded={open} onClick={() => setOpen(!open)}>
             {open ? <X /> : <Menu />}
           </Button>
         </div>
@@ -130,7 +129,7 @@ export function SiteHeader({ children }: { children?: ReactNode }) {
         <div className="flex flex-col gap-3 border-t border-border bg-background px-6 py-5 text-sm lg:hidden">
           {auth.user && (
             <NavLink to="/dashboard" onClick={() => setOpen(false)} className="w-fit rounded-full bg-gold-600 px-3 py-1.5 text-xs font-semibold text-navy-950">
-              Dashboard
+              {copy.dashboard}
             </NavLink>
           )}
           {allMobileLinks.map((item) => (
@@ -158,8 +157,17 @@ export function SiteHeader({ children }: { children?: ReactNode }) {
 
 export function SiteFooter() {
   const { pathname } = useLocation();
+  const { locale } = useLocale();
+  const header = headerCopy(locale);
+  const copy = footerCopy(locale);
   const flags = useFeatureFlags();
   const showDisclaimer = pathname !== "/uae-guide" && pathname !== "/salary-guide" && pathname !== "/insights";
+  const primaryLinks = [
+    { to: "/builder", label: header.builder },
+    { to: "/jobs", label: header.jobs },
+    { to: "/salary-guide", label: header.salary },
+    { to: "/mock-interview", label: header.interview },
+  ];
   return (
     <footer className="border-t border-navy-900/10 bg-sand-50 py-12 text-navy-900">
       <div className="mx-auto grid max-w-7xl gap-8 px-6 md:grid-cols-[1.2fr_1fr_1fr]">
@@ -170,39 +178,41 @@ export function SiteFooter() {
             </span>
             <span>CV Gulf Pro</span>
           </Link>
-          <p className="max-w-xs text-xs leading-relaxed text-navy-900/65">
-            UAE-ready CV builder, live UAE job search, 25-sector salary benchmarks, and career tools — 49 AED once-off Lifetime Access.
+          <p className="max-w-xs text-xs leading-relaxed text-navy-900/75">
+            {copy.blurb}
           </p>
-          <p className="text-[11px] font-medium tracking-wide text-navy-900/45 uppercase">© 2026 CV Gulf Pro. All rights reserved.</p>
+          <p className="text-[11px] font-medium tracking-wide text-navy-900/70 uppercase">{copy.rights}</p>
         </div>
 
         <div>
-          <p className="text-[11px] font-bold tracking-widest text-gold-700 uppercase">Platform</p>
-          <ul className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-xs font-medium text-navy-900/70">
+          <p className="text-[11px] font-bold tracking-widest text-gold-700 uppercase">{copy.platform}</p>
+          <ul className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-xs font-medium text-navy-900/80">
             {primaryLinks.map((item) => (
-              <li key={item.to}><Link to={item.to} className="hover:text-navy-900">{item.label}</Link></li>
+              <li key={item.to}><Link to={item.to} className="inline-flex min-h-11 items-center hover:text-navy-900">{item.label}</Link></li>
             ))}
-            <li><Link to="/cover-letter" className="hover:text-navy-900">Cover Letter</Link></li>
-            <li><Link to="/resignation-letter" className="hover:text-navy-900">Resignation</Link></li>
+            <li><Link to="/cover-letter" className="inline-flex min-h-11 items-center hover:text-navy-900">{header.cover}</Link></li>
+            <li><Link to="/resignation-letter" className="inline-flex min-h-11 items-center hover:text-navy-900">{copy.resignation}</Link></li>
           </ul>
         </div>
 
         <div>
-          <p className="text-[11px] font-bold tracking-widest text-gold-700 uppercase">Resources &amp; Support</p>
-          <ul className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-xs font-medium text-navy-900/70">
-            <li><Link to="/uae-guide" className="hover:text-navy-900">UAE Relocation Guide</Link></li>
-            <li><Link to="/toolkit" className="hover:text-navy-900">Free Job Toolkit</Link></li>
-            <li><Link to="/applications" className="hover:text-navy-900">My Applications</Link></li>
-            <li><Link to="/faq" className="hover:text-navy-900">FAQ</Link></li>
-            <li><Link to="/support" className="hover:text-navy-900">Support</Link></li>
-            {flags.overstayGuide && <li><Link to="/uae-overstay-fines" className="hover:text-navy-900">Overstay &amp; Fines</Link></li>}
-            {flags.platinumWaitlist && <li><Link to="/platinum" className="hover:text-navy-900">Platinum (Coming Soon)</Link></li>}
-            <li><Link to="/terms" className="hover:text-navy-900">Terms &amp; Fair Use</Link></li>
-            <li><a href="mailto:support@cvgulfpro.com" className="hover:text-navy-900">support@cvgulfpro.com</a></li>
+          <p className="text-[11px] font-bold tracking-widest text-gold-700 uppercase">{copy.resources}</p>
+          <ul className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-xs font-medium text-navy-900/80">
+            <li><Link to="/uae-guide" className="inline-flex min-h-11 items-center hover:text-navy-900">{header.guide}</Link></li>
+            <li><Link to="/toolkit" className="inline-flex min-h-11 items-center hover:text-navy-900">{header.toolkit}</Link></li>
+            <li><Link to="/applications" className="inline-flex min-h-11 items-center hover:text-navy-900">{header.applications}</Link></li>
+            <li><Link to="/faq" className="inline-flex min-h-11 items-center hover:text-navy-900">{header.faq}</Link></li>
+            <li><Link to="/support" className="inline-flex min-h-11 items-center hover:text-navy-900">{header.support}</Link></li>
+            {flags.overstayGuide && <li><Link to="/uae-overstay-fines" className="inline-flex min-h-11 items-center hover:text-navy-900">{header.overstay}</Link></li>}
+            {flags.platinumWaitlist && <li><Link to="/platinum" className="inline-flex min-h-11 items-center hover:text-navy-900">{header.platinum}</Link></li>}
+            <li><Link to="/terms" className="inline-flex min-h-11 items-center hover:text-navy-900">{copy.terms}</Link></li>
+            <li><Link to="/privacy" className="inline-flex min-h-11 items-center hover:text-navy-900">{copy.privacy}</Link></li>
+            <li><Link to="/refund" className="inline-flex min-h-11 items-center hover:text-navy-900">{copy.refund}</Link></li>
+            <li><a href="mailto:support@cvgulfpro.com" className="inline-flex min-h-11 items-center hover:text-navy-900">support@cvgulfpro.com</a></li>
           </ul>
         </div>
       </div>
-      {showDisclaimer && <p className="mx-auto mt-8 max-w-5xl border-t border-navy-900/5 px-6 pt-6 text-center text-[11px] leading-relaxed text-navy-900/50">{legalDisclaimer}</p>}
+      {showDisclaimer && <p className="mx-auto mt-8 max-w-5xl border-t border-navy-900/5 px-6 pt-6 text-center text-[11px] leading-relaxed text-navy-900/70">{legalDisclaimer}</p>}
     </footer>
   );
 }

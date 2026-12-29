@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { BrowserRouter, Route, Routes, useLocation } from "react-router-dom";
 import { Toaster } from "sonner";
 import { Applications } from "./components/Applications";
 import { AuthPage } from "./components/AuthPage";
@@ -20,6 +20,7 @@ import { AdminDashboard } from "./components/AdminDashboard";
 import { OverstayGuide } from "./components/OverstayGuide";
 import { Platinum } from "./components/Platinum";
 import { Terms } from "./components/Terms";
+import { NotFoundPage, PrivacyPage, RefundPage } from "./components/LegalPages";
 import { TermsBanner } from "./components/TermsBanner";
 import { FeatureFlagsProvider } from "./lib/feature-flags";
 import { AuthProvider } from "./lib/session";
@@ -68,8 +69,10 @@ export function App() {
           <Route path="/uae-overstay-fines" element={<OverstayGuide />} />
           <Route path="/platinum" element={<Platinum />} />
           <Route path="/terms" element={<Terms />} />
+          <Route path="/privacy" element={<PrivacyPage />} />
+          <Route path="/refund" element={<RefundPage />} />
           <Route path="/admin" element={<AdminDashboard />} />
-          <Route path="*" element={<Navigate to="/" replace />} />
+          <Route path="*" element={<NotFoundPage />} />
         </Routes>
       </BrowserRouter>
       </AuthProvider>

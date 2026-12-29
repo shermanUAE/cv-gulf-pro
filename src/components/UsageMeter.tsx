@@ -2,6 +2,9 @@ import { useEffect, useState } from "react";
 import { useFeatureFlags } from "../lib/feature-flags";
 import { SUPPORT_EMAIL } from "../lib/plan-config";
 import { turnstileHeaders } from "../lib/turnstile";
+import { Link } from "react-router-dom";
+import { useLocale } from "../lib/i18n";
+import { legalCopy } from "../lib/ui-copy";
 
 interface UsagePayload {
   counters: { cv: number; cover_letter: number; mock_interview: number; guide_download: number };
@@ -44,6 +47,8 @@ function MeterBar({ label, used, limit }: { label: string; used: number; limit: 
 
 export function UsageMeter() {
   const flags = useFeatureFlags();
+  const { locale } = useLocale();
+  const legal = legalCopy(locale);
   const [data, setData] = useState<UsagePayload | null>(null);
   const [packMsg, setPackMsg] = useState<string | null>(null);
 
@@ -88,6 +93,7 @@ export function UsageMeter() {
           Add {data.limits.creditPack25Credits} credits (USD {data.limits.creditPack25PriceUsd.toFixed(2)})
         </button>
       </div>
+      <p className="mt-2 text-xs text-navy-900/70">{legal.checkoutRefund} <Link to="/refund" className="font-semibold text-gold-700 underline">{locale === "ar" ? "سياسة الاسترداد" : "Refund policy"}</Link></p>
 
       <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <MeterBar label="CVs used" used={data.counters.cv} limit={data.limits.cvCap} />
