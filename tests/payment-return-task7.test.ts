@@ -23,12 +23,12 @@ describe("Task 7 — payment return reads server state", () => {
     globalThis.fetch = (async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url.includes("initiatetransaction")) {
-        const fields: Record<string, string> = { status: "Ok", browserurl: "https://paynow.example/browse", pollurl: "https://paynow.example/poll" };
+        const fields: Record<string, string> = { status: "Ok", browserurl: "https://www.paynow.co.zw/interface/browse", pollurl: "https://www.paynow.co.zw/interface/poll" };
         fields.hash = computePaynowHash(fields, KEY);
         return new Response(new URLSearchParams(fields).toString());
       }
       if (url.includes("/poll")) {
-        const fields: Record<string, string> = { status: "Paid", amount: "13.35" };
+        const fields: Record<string, string> = { status: "Created", amount: "13.35" };
         fields.hash = computePaynowHash(fields, KEY);
         return new Response(new URLSearchParams(fields).toString());
       }

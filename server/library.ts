@@ -10,7 +10,7 @@ const Item = z.object({
   template: z.enum(["classic", "modern", "creative"]),
   language: z.enum(["en", "ar"]),
   updatedAt: z.number().int().positive(),
-  cv: z.record(z.unknown()).optional(),
+  cv: z.record(z.string(), z.unknown()).optional(),
 });
 
 const Body = z.object({ items: z.array(Item).max(60) });

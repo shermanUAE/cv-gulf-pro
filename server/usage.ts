@@ -7,8 +7,10 @@ import { getFeatureFlags } from "./feature-flags.js";
 import { json } from "./http.js";
 import { getPlanConfig } from "./plan-config.js";
 import { recordCreditPackSale } from "./ai-metering.js";
-import { computePaynowHash } from "./payments-paynow.js";
-import { isPaidStatus, normalizeAmount, pollPaynowStatus, verifyPaynowFieldsHash } from "./paynow-verify.js";
+import { computePaynowHash, parseWebhookFields } from "./payments-paynow.js";
+import { isPaidStatus, isPaynowPollUrl, normalizeAmount, pollPaynowStatus, verifyPaynowFieldsHash } from "./paynow-verify.js";
+import { isProductionRuntime } from "./secret.js";
+import { requireCronAuth } from "./cron-auth.js";
 import {
   checkAndSetPersistentSignals,
   claimWebhookIdempotency,
@@ -595,6 +597,7 @@ export async function addonInitiateRoute(request: Request): Promise<Response> {
   };
   addonOrders.set(reference, order);
   await redisSetJson(`addon_order:${reference}`, order, 60 * 60 * 24 * 7).catch(() => undefined);
+  await redisSetJson(`addon_order:latest:${user.id}`, reference, 60 * 60 * 24 * 7).catch(() => undefined);
 
   const integrationId = process.env.PAYNOW_INTEGRATION_ID?.trim();
   const integrationKey = process.env.PAYNOW_INTEGRATION_KEY?.trim();
@@ -648,6 +651,9 @@ export async function addonInitiateRoute(request: Request): Promise<Response> {
     if (!verifyPaynowFieldsHash(parsedResponse, integrationKey)) {
       return json({ ...base, ok: false, redirectUrl: null, error: "PayNow initiation could not be verified.", code: "invalid_initiation_hash" }, 502);
     }
+    if (parsedResponse.pollurl && !isPaynowPollUrl(parsedResponse.pollurl)) {
+      return json({ ...base, ok: false, redirectUrl: null, error: "PayNow initiation could not be verified.", code: "invalid_poll_url" }, 502);
+    }
     if (parsedResponse.pollurl) {
       order.pollUrl = parsedResponse.pollurl;
       addonOrders.set(reference, order);
@@ -673,6 +679,46 @@ const AddonWebhookSchema = z.object({
   hash: z.string().min(16),
 });
 
+async function loadAddonOrder(reference: string): Promise<PendingAddonOrder | null> {
+  if (isProductionRuntime()) {
+    return (await redisGetJson<PendingAddonOrder>(`addon_order:${reference}`).catch(() => null)) ?? null;
+  }
+  return addonOrders.get(reference) || (await redisGetJson<PendingAddonOrder>(`addon_order:${reference}`).catch(() => null));
+}
+
+async function saveAddonOrder(order: PendingAddonOrder): Promise<void> {
+  addonOrders.set(order.reference, order);
+  await redisSetJson(`addon_order:${order.reference}`, order, 60 * 60 * 24 * 7).catch(() => undefined);
+  await redisSetJson(`addon_order:latest:${order.userId}`, order.reference, 60 * 60 * 24 * 7).catch(() => undefined);
+}
+
+async function fulfillAddonOrder(order: PendingAddonOrder): Promise<PendingAddonOrder> {
+  const current = (await loadAddonOrder(order.reference)) ?? order;
+  if (current.status === "paid") return current;
+  current.status = "paid";
+  await saveAddonOrder(current);
+  const config = await getPlanConfig();
+  if (current.addonType === "extra_mock_interview") {
+    await unlockExtraMockInterview(current.userId, current.email);
+  } else if (current.addonType === "credit_pack_25") {
+    await grantCreditsToUser(current.userId, config.creditPack25Credits, current.email);
+    recordCreditPackSale(current.amountUsd ? Number((current.amountUsd * config.aedPerUsd).toFixed(2)) : current.amountAed);
+  }
+  logUsageEvent({ userId: current.userId, resource: current.addonType, action: `webhook_paid:${current.reference}` });
+  return current;
+}
+
+async function settleAddonFromPoll(order: PendingAddonOrder): Promise<PendingAddonOrder> {
+  if (order.status !== "pending" || !order.pollUrl) return order;
+  const integrationKey = process.env.PAYNOW_INTEGRATION_KEY?.trim();
+  if (!integrationKey || !isPaynowPollUrl(order.pollUrl)) return order;
+  const polled = await pollPaynowStatus(order.pollUrl, integrationKey);
+  if (!polled || !isPaidStatus(polled.status)) return order;
+  if (polled.reference && polled.reference !== order.reference) return order;
+  if (!polled.amount || normalizeAmount(polled.amount) !== normalizeAmount(order.amount)) return order;
+  return fulfillAddonOrder(order);
+}
+
 export async function addonWebhookRoute(request: Request): Promise<Response> {
   if (request.method !== "POST") return json({ error: "Method not allowed", code: "method" }, 405);
   const integrationKey = process.env.PAYNOW_INTEGRATION_KEY?.trim();
@@ -680,11 +726,11 @@ export async function addonWebhookRoute(request: Request): Promise<Response> {
     return json({ error: "Webhook verification key not configured", code: "not_configured" }, 503);
   }
 
-  let rawPayload: Record<string, string>;
-  try {
-    rawPayload = (await request.json()) as Record<string, string>;
-  } catch {
-    return json({ error: "Invalid JSON", code: "invalid_json" }, 400);
+  const parsedBody = await parseWebhookFields(request);
+  if (parsedBody instanceof Response) return parsedBody;
+  const rawPayload = parsedBody.fields;
+  if (!rawPayload.amount?.trim()) {
+    return json({ error: "Payment amount is required.", code: "amount_missing" }, 400);
   }
   const parsed = AddonWebhookSchema.safeParse(rawPayload);
   if (!parsed.success) {
@@ -695,9 +741,7 @@ export async function addonWebhookRoute(request: Request): Promise<Response> {
     return json({ error: "Invalid webhook signature", code: "invalid_signature" }, 403);
   }
 
-  const order =
-    addonOrders.get(parsed.data.reference) ||
-    (await redisGetJson<PendingAddonOrder>(`addon_order:${parsed.data.reference}`).catch(() => null));
+  const order = await loadAddonOrder(parsed.data.reference);
   if (!order) {
     return json({ error: "Order not found", code: "unknown_reference" }, 404);
   }
@@ -715,31 +759,21 @@ export async function addonWebhookRoute(request: Request): Promise<Response> {
 
   const normalizedStatus = parsed.data.status.toLowerCase();
   if (isPaidStatus(normalizedStatus)) {
-    if (!order.pollUrl) {
+    if (!order.pollUrl || !isPaynowPollUrl(order.pollUrl)) {
       return json({ error: "Payment could not be verified with PayNow.", code: "poll_unverified" }, 409);
     }
     const polled = await pollPaynowStatus(order.pollUrl, integrationKey);
-    if (!polled || !isPaidStatus(polled.status) || (polled.reference && polled.reference !== order.reference) || (polled.amount && normalizeAmount(polled.amount) !== normalizeAmount(order.amount))) {
+    if (!polled || !isPaidStatus(polled.status) || (polled.reference && polled.reference !== order.reference) || !polled.amount || normalizeAmount(polled.amount) !== normalizeAmount(order.amount)) {
       return json({ error: "PayNow poll verification failed.", code: "poll_unverified" }, 409);
     }
-    order.status = "paid";
-    addonOrders.set(order.reference, order);
-    await redisSetJson(`addon_order:${order.reference}`, order, 60 * 60 * 24 * 7).catch(() => undefined);
-    const config = await getPlanConfig();
-    if (order.addonType === "extra_mock_interview") {
-      await unlockExtraMockInterview(order.userId, order.email);
-    } else if (order.addonType === "credit_pack_25") {
-      await grantCreditsToUser(order.userId, config.creditPack25Credits, order.email);
-      recordCreditPackSale(order.amountUsd ? Number((order.amountUsd * config.aedPerUsd).toFixed(2)) : order.amountAed);
-    }
-    logUsageEvent({ userId: order.userId, resource: order.addonType, action: `webhook_paid:${order.reference}` });
+    const paid = await fulfillAddonOrder(order);
     const eventId = parsed.data.eventId || `${parsed.data.reference}:${parsed.data.status}`;
     await claimWebhookIdempotency(eventId);
-    return json({ ok: true, unlocked: order.addonType });
+    return json({ ok: true, unlocked: paid.addonType });
   }
 
   order.status = "failed";
-  addonOrders.set(order.reference, order);
+  await saveAddonOrder(order);
   return json({ ok: true, status: "failed" });
 }
 
@@ -748,7 +782,7 @@ const RecordingCreateSchema = z
   .object({
     consentGiven: z.literal(true),
     recordingPath: z.string().min(3).max(240),
-    scoreJson: z.record(z.unknown()).optional(),
+    scoreJson: z.record(z.string(), z.unknown()).optional(),
   })
   .strict();
 
@@ -817,6 +851,8 @@ export async function cleanupRecordingsCronRoute(request: Request): Promise<Resp
   if (request.method !== "GET" && request.method !== "POST") {
     return json({ error: "Method not allowed", code: "method" }, 405);
   }
+  const denied = requireCronAuth(request);
+  if (denied) return denied;
   const now = Date.now();
   let deleted = 0;
   for (const [id, rec] of mockRecordings.entries()) {
@@ -836,12 +872,22 @@ export async function addonStatusRoute(request: Request): Promise<Response> {
   if (!user) return json({ error: "Please log in first.", code: "unauthorized" }, 401);
   const url = new URL(request.url);
   const reference = (url.searchParams.get("reference") || url.searchParams.get("order") || "").trim();
-  const order =
-    (reference ? addonOrders.get(reference) : Array.from(addonOrders.values()).filter((item) => item.userId === user.id).sort((a, b) => b.createdAt - a.createdAt)[0]) ||
-    (reference ? await redisGetJson<PendingAddonOrder>(`addon_order:${reference}`).catch(() => null) : null);
+  let order: PendingAddonOrder | null = null;
+  if (reference) {
+    order = await loadAddonOrder(reference);
+  } else if (isProductionRuntime() || platformStatusNeeded()) {
+    const latest = await redisGetJson<string>(`addon_order:latest:${user.id}`).catch(() => null);
+    order = latest ? await loadAddonOrder(latest) : null;
+    if (!order && !isProductionRuntime()) {
+      order = Array.from(addonOrders.values()).filter((item) => item.userId === user.id).sort((a, b) => b.createdAt - a.createdAt)[0] ?? null;
+    }
+  } else {
+    order = Array.from(addonOrders.values()).filter((item) => item.userId === user.id).sort((a, b) => b.createdAt - a.createdAt)[0] ?? null;
+  }
   if (!order || order.userId !== user.id) {
     return json({ status: "failed", paid: false, error: "Payment record not found.", source: "server_record" }, 404);
   }
+  order = await settleAddonFromPoll(order);
   return json({
     reference: order.reference,
     status: order.status,
@@ -851,6 +897,10 @@ export async function addonStatusRoute(request: Request): Promise<Response> {
     paid: order.status === "paid",
     source: "server_record",
   });
+}
+
+function platformStatusNeeded() {
+  return Boolean(process.env.UPSTASH_REDIS_REST_URL?.trim() && process.env.UPSTASH_REDIS_REST_TOKEN?.trim());
 }
 
 export function resetUsageStoreForTests() {

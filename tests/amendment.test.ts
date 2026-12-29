@@ -180,7 +180,7 @@ describe("CV Gulf Pro Amendment — Section 14 Acceptance & Security Suite", () 
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       if (url.includes("initiatetransaction")) {
-        const fields: Record<string, string> = { status: "Ok", browserurl: "https://paynow.example/browse", pollurl: "https://paynow.example/poll" };
+        const fields: Record<string, string> = { status: "Ok", browserurl: "https://www.paynow.co.zw/interface/browse", pollurl: "https://www.paynow.co.zw/interface/poll" };
         fields.hash = createHash("sha512").update(fields.status + fields.browserurl + fields.pollurl + process.env.PAYNOW_INTEGRATION_KEY).digest("hex").toUpperCase();
         return new Response(new URLSearchParams(fields).toString());
       }
