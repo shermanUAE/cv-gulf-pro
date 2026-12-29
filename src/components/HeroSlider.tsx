@@ -24,8 +24,8 @@ export const HERO_SLIDES: HeroSlide[] = [
 
 function slideSources(stem: string) {
   return {
-    avif: `/images/hero-slider/${stem}-640.avif 640w, /images/hero-slider/${stem}-1280.avif 1280w, /images/hero-slider/${stem}-1920.avif 1920w`,
-    webp: `/images/hero-slider/${stem}-640.webp 640w, /images/hero-slider/${stem}-1280.webp 1280w, /images/hero-slider/${stem}-1920.webp 1920w`,
+    avif: `/images/hero-slider/${stem}-480.avif 480w, /images/hero-slider/${stem}-640.avif 640w, /images/hero-slider/${stem}-1280.avif 1280w, /images/hero-slider/${stem}-1920.avif 1920w`,
+    webp: `/images/hero-slider/${stem}-480.webp 480w, /images/hero-slider/${stem}-640.webp 640w, /images/hero-slider/${stem}-1280.webp 1280w, /images/hero-slider/${stem}-1920.webp 1920w`,
     jpg: `/images/hero-slider/${stem}-1280.jpg`,
   };
 }
@@ -34,6 +34,7 @@ export function HeroSlider({ intervalMs = 8500 }: { intervalMs?: number }) {
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(false);
+  const [ready, setReady] = useState(false);
 
   useEffect(() => {
     if (typeof window === "undefined" || !window.matchMedia) return;
@@ -53,10 +54,20 @@ export function HeroSlider({ intervalMs = 8500 }: { intervalMs?: number }) {
   }, []);
 
   useEffect(() => {
-    if (paused || reducedMotion) return;
+    const show = () => setReady(true);
+    const idle = window.requestIdleCallback?.(show, { timeout: 1200 });
+    const fallback = window.setTimeout(show, 400);
+    return () => {
+      if (idle) window.cancelIdleCallback?.(idle);
+      window.clearTimeout(fallback);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (paused || reducedMotion || !ready) return;
     const timer = window.setInterval(next, intervalMs);
     return () => window.clearInterval(timer);
-  }, [paused, reducedMotion, intervalMs, next]);
+  }, [paused, reducedMotion, ready, intervalMs, next]);
 
   const active = HERO_SLIDES[index];
 
@@ -72,6 +83,7 @@ export function HeroSlider({ intervalMs = 8500 }: { intervalMs?: number }) {
       aria-label="UAE landmarks showcase"
     >
       {HERO_SLIDES.map((slide, idx) => {
+        if (idx !== 0 && !ready) return null;
         const isActive = idx === index;
         const sources = slideSources(slide.stem);
         const eager = idx === 0;
@@ -80,15 +92,15 @@ export function HeroSlider({ intervalMs = 8500 }: { intervalMs?: number }) {
             <source type="image/avif" srcSet={sources.avif} sizes="100vw" />
             <source type="image/webp" srcSet={sources.webp} sizes="100vw" />
             <img
-              src={sources.jpg}
-              srcSet={`/images/hero-slider/${slide.stem}-640.jpg 640w, /images/hero-slider/${slide.stem}-1280.jpg 1280w, /images/hero-slider/${slide.stem}-1920.jpg 1920w`}
+              src={eager ? `/images/hero-slider/${slide.stem}-480.jpg` : sources.jpg}
+              srcSet={`/images/hero-slider/${slide.stem}-480.jpg 480w, /images/hero-slider/${slide.stem}-640.jpg 640w, /images/hero-slider/${slide.stem}-1280.jpg 1280w, /images/hero-slider/${slide.stem}-1920.jpg 1920w`}
               sizes="100vw"
               alt={slide.alt}
-              width={1920}
-              height={1080}
+              width={1600}
+              height={900}
               loading={eager ? "eager" : "lazy"}
               fetchPriority={eager ? "high" : "low"}
-              decoding="async"
+              decoding={eager ? "sync" : "async"}
               aria-hidden={!isActive}
               className={`pointer-events-none absolute inset-0 h-full w-full object-cover object-center transition-opacity duration-[1200ms] ease-in-out ${
                 isActive ? "opacity-100" : "opacity-0"

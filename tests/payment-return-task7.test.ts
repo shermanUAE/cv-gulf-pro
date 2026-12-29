@@ -75,7 +75,9 @@ describe("Task 7 — payment return reads server state", () => {
 
     const dashboard = readFileSync(new URL("../src/components/Dashboard.tsx", import.meta.url), "utf8");
     expect(dashboard).toContain("/api/payments/paynow/status");
-    expect(dashboard).toContain("does not unlock access from the return URL");
+    expect(dashboard).toContain("pendingBody");
+    const copy = readFileSync(new URL("../src/lib/ui-copy.ts", import.meta.url), "utf8");
+    expect(copy).toContain("does not unlock access from the return URL");
     expect(dashboard).toContain("support@cvgulfpro.com");
   });
 });

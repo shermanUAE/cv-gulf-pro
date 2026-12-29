@@ -66,6 +66,7 @@ export default defineConfig(({ mode }) => {
   if (env.XAI_MODEL && !process.env.XAI_MODEL) process.env.XAI_MODEL = env.XAI_MODEL;
   return {
     plugins: [react(), tailwindcss(), apiPlugin()],
+    build: { sourcemap: true },
     test: {
       environment: "node",
       include: ["tests/**/*.test.ts"],

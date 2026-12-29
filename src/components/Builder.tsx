@@ -49,7 +49,7 @@ export function Builder() {
   useEffect(() => {
     if (!autoSave || !auth.user) return;
     const handle = window.setTimeout(() => {
-      void upsertSavedCv(savedCvRecord(auth.user!.email, cv, cv.fullName || "Untitled CV", libraryId.current)).then(() => setSaveNote("Saved to your dashboard."));
+      void upsertSavedCv(savedCvRecord(auth.user!.email, cv, cv.fullName || copy.untitled, libraryId.current)).then(() => setSaveNote(copy.savedDashboard));
     }, 1200);
     return () => window.clearTimeout(handle);
   }, [autoSave, auth.user, cv]);
@@ -81,9 +81,9 @@ export function Builder() {
         ? await import("../lib/export/cv-pdf").then(({ generateCvPdf }) => generateCvPdf(cv, undefined, photo ? pngBytesToDataUrl(photo) : undefined))
         : await import("../lib/export/cv-docx").then(({ generateCvDocx }) => generateCvDocx(cv, undefined, photo));
       await deliverFile(blob, cvFilename(cv, format));
-      toast.success("Your file is downloading.");
+      toast.success(copy.downloadStarted);
     } catch {
-      toast.error("Your CV could not be downloaded. Try again, or turn off the photo and retry.");
+      toast.error(copy.downloadFailed);
     } finally {
       setExporting(null);
       lock.current = false;
@@ -123,19 +123,19 @@ export function Builder() {
       <SiteHeader>
         <div className="flex items-center gap-3">
           <h1 className="text-sm font-semibold text-navy-900 whitespace-nowrap">{copy.title}</h1>
-          <span role="status" className="hidden text-xs text-muted-foreground md:inline whitespace-nowrap">{saveNote || (drafts.storageError || "Saved on this device")}{saveNote?.includes("Sign in") && <> <Link to="/auth" className="underline">Sign in</Link></>}</span>
+          <span role="status" className="hidden text-xs text-muted-foreground md:inline whitespace-nowrap">{saveNote || (drafts.storageError || copy.saved)}{(saveNote === copy.signInSave) && <> <Link to="/auth" className="underline">{copy.signIn}</Link></>}</span>
         </div>
         <div className="flex flex-wrap items-center gap-2 lg:flex-nowrap">
           <select aria-label={copy.template} value={cv.template} onChange={(event) => update("template", event.target.value as TemplateId)} className={inputCls + " w-auto min-w-28 py-1.5"}>
             {templates.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
           </select>
           <div role="group" aria-label={copy.language} className="flex items-center gap-1">
-            <Button size="sm" variant={cv.cvLanguage === "en" ? "secondary" : "ghost"} aria-pressed={cv.cvLanguage === "en"} onClick={() => update("cvLanguage", "en")}>English</Button>
-            <Button size="sm" variant={cv.cvLanguage === "ar" ? "secondary" : "ghost"} aria-pressed={cv.cvLanguage === "ar"} onClick={() => update("cvLanguage", "ar")}>العربية</Button>
+            <Button size="sm" variant={cv.cvLanguage === "en" ? "secondary" : "ghost"} aria-pressed={cv.cvLanguage === "en"} onClick={() => update("cvLanguage", "en")}>{copy.english}</Button>
+            <Button size="sm" variant={cv.cvLanguage === "ar" ? "secondary" : "ghost"} aria-pressed={cv.cvLanguage === "ar"} onClick={() => update("cvLanguage", "ar")}>{copy.arabic}</Button>
           </div>
           <Button size="sm" variant="outline" onClick={() => {
             if (!auth.user) { setSaveNote(copy.signInSave); return; }
-            void upsertSavedCv(savedCvRecord(auth.user.email, cv, cv.fullName || "Untitled CV", libraryId.current)).then(() => setSaveNote(copy.savedDashboard));
+            void upsertSavedCv(savedCvRecord(auth.user.email, cv, cv.fullName || copy.untitled, libraryId.current)).then(() => setSaveNote(copy.savedDashboard));
           }}>{copy.saveDashboard}</Button>
           <label className="hidden items-center gap-1.5 text-xs whitespace-nowrap xl:flex"><input type="checkbox" checked={autoSave} onChange={(event) => setAutoSave(event.target.checked)} />{copy.autoSave}</label>
           {!auth.user?.unlocked && <span className="hidden rounded-full bg-gold-600/15 px-2.5 py-1 text-xs font-semibold whitespace-nowrap text-gold-700 2xl:inline">{copy.lifetime}</span>}
@@ -166,13 +166,13 @@ export function Builder() {
               <Field label={copy.headline}><input aria-label={copy.headline} value={cv.headline} onChange={(e) => update("headline", e.target.value)} className={inputCls} placeholder="English Teacher" /></Field>
               <Field label={copy.sector}><SectorPicker value={cv.sector} jobTitle={cv.headline} onManual={() => { sectorManual.current = true; }} onChange={(value) => update("sector", value)} /></Field>
               <Field label={copy.nationality}><input aria-label={copy.nationality} value={cv.nationality} onChange={(e) => update("nationality", e.target.value)} className={inputCls} /></Field>
-              <Field label={copy.visa}><OptionSelect label={copy.visa} value={cv.visaStatus} options={visaOptions.map((item) => item.en)} onChange={(value) => update("visaStatus", value)} /></Field>
+              <Field label={copy.visa}><OptionSelect label={copy.visa} otherLabel={copy.other} value={cv.visaStatus} options={visaOptions.map((item) => item.en)} onChange={(value) => update("visaStatus", value)} /></Field>
               <Field label={copy.emiratesId}><input aria-label={copy.emiratesId} value={cv.emiratesId} onChange={(e) => update("emiratesId", e.target.value)} placeholder="784-XXXX-XXXXXXX-X" className={inputCls} /></Field>
-              <Field label={copy.licence}><OptionSelect label={copy.licence} value={cv.drivingLicense} options={drivingOptions.map((item) => item.en)} onChange={(value) => update("drivingLicense", value)} /></Field>
+              <Field label={copy.licence}><OptionSelect label={copy.licence} otherLabel={copy.other} value={cv.drivingLicense} options={drivingOptions.map((item) => item.en)} onChange={(value) => update("drivingLicense", value)} /></Field>
               <Field label={copy.dob}><input aria-label={copy.dob} type="date" value={cv.dateOfBirth} onChange={(e) => update("dateOfBirth", e.target.value)} className={inputCls} /></Field>
               <Field label={copy.availability}><input aria-label={copy.availability} value={cv.availability} onChange={(e) => update("availability", e.target.value)} className={inputCls} /></Field>
               <Field label={copy.linkedin}><input aria-label={copy.linkedin} type="url" value={cv.linkedin} onChange={(e) => update("linkedin", e.target.value)} className={inputCls} /></Field>
-              <Field label={copy.notice}><OptionSelect label={copy.notice} value={cv.noticePeriod} options={noticeOptions.map((item) => item.en)} onChange={(value) => update("noticePeriod", value)} /></Field>
+              <Field label={copy.notice}><OptionSelect label={copy.notice} otherLabel={copy.other} value={cv.noticePeriod} options={noticeOptions.map((item) => item.en)} onChange={(value) => update("noticePeriod", value)} /></Field>
               <Field label={copy.email}><input aria-label={copy.email} value={cv.email} onChange={(e) => update("email", e.target.value)} className={inputCls} /></Field>
               <Field label={copy.phone}><input aria-label={copy.phone} value={cv.phone} onChange={(e) => update("phone", e.target.value)} className={inputCls} /></Field>
               <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={cv.showDateOfBirth} onChange={(e) => update("showDateOfBirth", e.target.checked)} />{copy.includeDob}</label>
@@ -263,7 +263,7 @@ function SectionCard({ number, title, children, action }: { number: string; titl
     </section>
   );
 }
-function OptionSelect({ value, options, onChange, label }: { value: string; options: string[]; onChange: (value: string) => void; label: string }) {
+function OptionSelect({ value, options, onChange, label, otherLabel }: { value: string; options: string[]; onChange: (value: string) => void; label: string; otherLabel: string }) {
   const resolved = resolveOption(value);
   const shown = options.includes(value) ? value : resolved && options.includes(resolved.en) ? resolved.en : value;
   const known = options.includes(shown);
@@ -271,7 +271,7 @@ function OptionSelect({ value, options, onChange, label }: { value: string; opti
     <div className="space-y-2">
       <select aria-label={label} className={inputCls} value={known ? shown : "custom"} onChange={(event) => onChange(event.target.value === "custom" ? "" : event.target.value)}>
         {options.map((option) => <option key={option}>{option}</option>)}
-        <option value="custom">Other / enter details</option>
+        <option value="custom">{otherLabel}</option>
       </select>
       {!known && <input aria-label={`${label} — other details`} className={inputCls} value={value} onChange={(event) => onChange(event.target.value)} />}
     </div>
@@ -281,7 +281,7 @@ function PhotoUpload({ value, onChange, name, copy }: { value: string; onChange:
   const inputRef = useRef<HTMLInputElement>(null);
   return (
     <div className="flex flex-wrap items-center gap-4 rounded-xl border border-navy-900/10 bg-sand-50 p-4">
-      {value ? <img src={value} alt={name || "Profile"} className="size-16 rounded-lg object-cover" /> : <div className="grid size-16 place-items-center rounded-lg bg-sand-200 text-[10px] text-navy-900/70 uppercase">Photo</div>}
+      {value ? <img src={value} alt={name || copy.photo} className="size-16 rounded-lg object-cover" /> : <div className="grid size-16 place-items-center rounded-lg bg-sand-200 text-[10px] text-navy-900/70 uppercase">{copy.photo}</div>}
       <div className="min-w-0 flex-1"><div className="text-xs font-semibold">{copy.photo}</div><div className="mt-0.5 text-[11px] text-navy-900/70">{copy.photoHint}</div></div>
       <Button variant="outline" className="rounded-lg text-xs" onClick={() => inputRef.current?.click()}>{value ? copy.replace : copy.upload}</Button>
       <input ref={inputRef} type="file" accept="image/jpeg,image/png,image/webp" aria-label={copy.photo} className="hidden" onChange={(event) => { const file = event.target.files?.[0]; if (!file) return; const reader = new FileReader(); reader.onload = () => onChange(String(reader.result)); reader.readAsDataURL(file); event.target.value = ""; }} />

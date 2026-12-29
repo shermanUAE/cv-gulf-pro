@@ -30,9 +30,12 @@ describe("Hero slider images", () => {
       expect(existsSync(join(process.cwd(), "public/images/hero-slider", `${stem}-1280.webp`))).toBe(true);
       expect(existsSync(join(process.cwd(), "public/images/hero-slider", `${stem}-1280.avif`))).toBe(true);
       expect(existsSync(join(process.cwd(), "public/images/hero-slider", `${stem}-1280.jpg`))).toBe(true);
+      expect(existsSync(join(process.cwd(), "public/images/hero-slider", `${stem}-480.avif`))).toBe(true);
     }
     expect(source).toContain("image/webp");
     expect(source).toContain("image/avif");
     expect(source).toContain('loading={eager ? "eager" : "lazy"}');
+    expect(source).toContain("fetchPriority={eager ? \"high\" : \"low\"}");
+    expect(source).toContain("idx !== 0 && !ready");
   });
 });

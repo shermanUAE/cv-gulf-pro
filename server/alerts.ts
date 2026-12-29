@@ -146,7 +146,14 @@ export async function whatsAppWebhookRoute(request: Request) {
 
   const raw = await request.text();
   const appSecret = process.env.WHATSAPP_APP_SECRET?.trim();
-  if (appSecret) {
+  const { isProductionRuntime } = await import("./secret.js");
+  if (isProductionRuntime() && !appSecret) {
+    return json({ error: "WhatsApp webhook is not configured.", code: "not_configured" }, 503);
+  }
+  if (appSecret || isProductionRuntime()) {
+    if (!appSecret) {
+      return json({ error: "WhatsApp webhook is not configured.", code: "not_configured" }, 503);
+    }
     const signature = request.headers.get("x-hub-signature-256") ?? "";
     const { createHmac, timingSafeEqual } = await import("node:crypto");
     const expected = `sha256=${createHmac("sha256", appSecret).update(raw).digest("hex")}`;

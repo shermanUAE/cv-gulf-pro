@@ -106,7 +106,7 @@ export function Landing() {
 
       <section className="relative isolate overflow-hidden bg-navy-950 py-24 text-sand-50">
         <Parallax speed={0.35} className="pointer-events-none absolute inset-x-0 -top-20 h-[140%]">
-          <img src="/images/dubai-difc-parallax.jpg" alt="" className="h-full w-full object-cover opacity-40" />
+          <img src="/images/dubai-difc-parallax.webp" alt="" width={960} height={540} loading="lazy" decoding="async" className="h-full w-full object-cover opacity-40" />
         </Parallax>
         <div className="absolute inset-0 bg-gradient-to-r from-black/80 via-navy-950/75 to-black/70" />
         <div className="relative mx-auto grid max-w-7xl items-center gap-12 px-6 lg:grid-cols-2">

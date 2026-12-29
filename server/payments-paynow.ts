@@ -71,13 +71,25 @@ async function withPaymentLock<T>(reference: string, work: () => Promise<T>): Pr
   const current = new Promise<void>((resolve) => {
     release = resolve;
   });
-  memoryLocks.set(reference, previous.then(() => current));
+  const chained = previous.then(() => current);
+  memoryLocks.set(reference, chained);
   await previous;
   const token = randomBytes(8).toString("hex");
   let redisLocked = false;
   if (platformStatus().storageConfigured) {
-    const locked = await redisCommand(["SET", lockKey(reference), token, "NX", "EX", 8]);
-    redisLocked = locked === "OK";
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      const locked = await redisCommand(["SET", lockKey(reference), token, "NX", "EX", 8]);
+      if (locked === "OK") {
+        redisLocked = true;
+        break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    if (!redisLocked) {
+      release();
+      if (memoryLocks.get(reference) === chained) memoryLocks.delete(reference);
+      throw new Error("payment_lock_unavailable");
+    }
   }
   try {
     return await work();
@@ -87,7 +99,7 @@ async function withPaymentLock<T>(reference: string, work: () => Promise<T>): Pr
       if (held === token) await redisCommand(["DEL", lockKey(reference)]);
     }
     release();
-    if (memoryLocks.get(reference) === current) memoryLocks.delete(reference);
+    if (memoryLocks.get(reference) === chained) memoryLocks.delete(reference);
   }
 }
 
@@ -164,7 +176,11 @@ async function settlePendingFromPoll(record: PendingPayment): Promise<PendingPay
   if (!polled || !isPaidStatus(polled.status)) return record;
   if (polled.reference && polled.reference !== record.reference) return record;
   if (!polled.amount || normalizeAmount(polled.amount) !== normalizeAmount(record.amount)) return record;
-  return applyPaidMembership(record);
+  try {
+    return await applyPaidMembership(record);
+  } catch {
+    return record;
+  }
 }
 
 /**
@@ -356,7 +372,11 @@ export async function paynowWebhookRoute(request: Request): Promise<Response> {
     if (!polled || !isPaidStatus(polled.status) || (polled.reference && polled.reference !== record.reference) || !polled.amount || normalizeAmount(polled.amount) !== normalizeAmount(record.amount)) {
       return json({ error: "PayNow poll verification failed.", code: "poll_unverified", unlocked: false }, 409);
     }
-    await applyPaidMembership(record);
+    try {
+      await applyPaidMembership(record);
+    } catch {
+      return json({ error: "Payment could not be recorded atomically.", code: "payment_lock_unavailable", unlocked: false }, 503);
+    }
     return json({ ok: true, reference, unlocked: true });
   }
 

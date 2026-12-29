@@ -595,9 +595,7 @@ export async function addonInitiateRoute(request: Request): Promise<Response> {
     status: "pending",
     createdAt: Date.now(),
   };
-  addonOrders.set(reference, order);
-  await redisSetJson(`addon_order:${reference}`, order, 60 * 60 * 24 * 7).catch(() => undefined);
-  await redisSetJson(`addon_order:latest:${user.id}`, reference, 60 * 60 * 24 * 7).catch(() => undefined);
+  await saveAddonOrder(order);
 
   const integrationId = process.env.PAYNOW_INTEGRATION_ID?.trim();
   const integrationKey = process.env.PAYNOW_INTEGRATION_KEY?.trim();
@@ -656,8 +654,7 @@ export async function addonInitiateRoute(request: Request): Promise<Response> {
     }
     if (parsedResponse.pollurl) {
       order.pollUrl = parsedResponse.pollurl;
-      addonOrders.set(reference, order);
-      await redisSetJson(`addon_order:${reference}`, order, 60 * 60 * 24 * 7).catch(() => undefined);
+      await saveAddonOrder(order);
     }
     return json({
       ...base,
@@ -679,17 +676,65 @@ const AddonWebhookSchema = z.object({
   hash: z.string().min(16),
 });
 
-async function loadAddonOrder(reference: string): Promise<PendingAddonOrder | null> {
-  if (isProductionRuntime()) {
-    return (await redisGetJson<PendingAddonOrder>(`addon_order:${reference}`).catch(() => null)) ?? null;
+async function addonRedis(command: (string | number)[]) {
+  const url = process.env.UPSTASH_REDIS_REST_URL?.replace(/\/$/, "");
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN;
+  if (!url || !token) return null;
+  try {
+    const response = await fetch(url, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify(command),
+      signal: AbortSignal.timeout(4000),
+    });
+    if (!response.ok) return null;
+    const payload = (await response.json()) as { result?: unknown };
+    return payload.result ?? null;
+  } catch {
+    return null;
   }
+}
+
+function parseAddonOrder(raw: unknown): PendingAddonOrder | null {
+  if (!raw) return null;
+  if (typeof raw === "object") return raw as PendingAddonOrder;
+  if (typeof raw !== "string") return null;
+  try {
+    return JSON.parse(raw) as PendingAddonOrder;
+  } catch {
+    return null;
+  }
+}
+
+async function loadAddonOrder(reference: string): Promise<PendingAddonOrder | null> {
+  const raw = await addonRedis(["GET", `cvgulf:addon:order:${reference}`]);
+  const fromRedis = parseAddonOrder(raw);
+  if (fromRedis) return fromRedis;
+  if (isProductionRuntime()) return null;
   return addonOrders.get(reference) || (await redisGetJson<PendingAddonOrder>(`addon_order:${reference}`).catch(() => null));
+}
+
+async function saveLatestAddonReference(userId: string, reference: string) {
+  if (process.env.UPSTASH_REDIS_REST_URL?.trim() && process.env.UPSTASH_REDIS_REST_TOKEN?.trim()) {
+    await addonRedis(["SET", `cvgulf:addon:latest:${userId}`, reference, "EX", 60 * 60 * 24 * 7]);
+  }
+}
+
+async function loadLatestAddonReference(userId: string): Promise<string | null> {
+  if (isProductionRuntime() && !(process.env.UPSTASH_REDIS_REST_URL?.trim() && process.env.UPSTASH_REDIS_REST_TOKEN?.trim())) {
+    return null;
+  }
+  const raw = await addonRedis(["GET", `cvgulf:addon:latest:${userId}`]);
+  return typeof raw === "string" && raw ? raw : null;
 }
 
 async function saveAddonOrder(order: PendingAddonOrder): Promise<void> {
   addonOrders.set(order.reference, order);
   await redisSetJson(`addon_order:${order.reference}`, order, 60 * 60 * 24 * 7).catch(() => undefined);
-  await redisSetJson(`addon_order:latest:${order.userId}`, order.reference, 60 * 60 * 24 * 7).catch(() => undefined);
+  if (process.env.UPSTASH_REDIS_REST_URL?.trim() && process.env.UPSTASH_REDIS_REST_TOKEN?.trim()) {
+    await addonRedis(["SET", `cvgulf:addon:order:${order.reference}`, JSON.stringify(order), "EX", 60 * 60 * 24 * 7]);
+  }
+  await saveLatestAddonReference(order.userId, order.reference);
 }
 
 async function fulfillAddonOrder(order: PendingAddonOrder): Promise<PendingAddonOrder> {
@@ -875,14 +920,12 @@ export async function addonStatusRoute(request: Request): Promise<Response> {
   let order: PendingAddonOrder | null = null;
   if (reference) {
     order = await loadAddonOrder(reference);
-  } else if (isProductionRuntime() || platformStatusNeeded()) {
-    const latest = await redisGetJson<string>(`addon_order:latest:${user.id}`).catch(() => null);
+  } else {
+    const latest = await loadLatestAddonReference(user.id);
     order = latest ? await loadAddonOrder(latest) : null;
     if (!order && !isProductionRuntime()) {
       order = Array.from(addonOrders.values()).filter((item) => item.userId === user.id).sort((a, b) => b.createdAt - a.createdAt)[0] ?? null;
     }
-  } else {
-    order = Array.from(addonOrders.values()).filter((item) => item.userId === user.id).sort((a, b) => b.createdAt - a.createdAt)[0] ?? null;
   }
   if (!order || order.userId !== user.id) {
     return json({ status: "failed", paid: false, error: "Payment record not found.", source: "server_record" }, 404);
@@ -897,10 +940,6 @@ export async function addonStatusRoute(request: Request): Promise<Response> {
     paid: order.status === "paid",
     source: "server_record",
   });
-}
-
-function platformStatusNeeded() {
-  return Boolean(process.env.UPSTASH_REDIS_REST_URL?.trim() && process.env.UPSTASH_REDIS_REST_TOKEN?.trim());
 }
 
 export function resetUsageStoreForTests() {

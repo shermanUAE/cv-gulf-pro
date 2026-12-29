@@ -9,12 +9,15 @@ import { hasContent, type CV, type CvContent } from "../lib/builder-model";
 
 import { suggestSector, uaeSectors } from "../lib/options";
 import { SectorPicker } from "./SectorPicker";
+import { useLocale } from "../lib/i18n";
+import { builderCopy } from "../lib/ui-copy";
 const field = "w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground";
 const summaryModes = ["More concise", "More impactful", "More senior", "ATS-optimised"] as const;
 const modeKey = { "More concise": "concise", "More impactful": "impact", "More senior": "senior", "ATS-optimised": "ats" } as const;
 
 export function AiNote() {
-  return <p className="mt-2 text-xs text-muted-foreground">AI-generated — review before sending</p>;
+  const ar = useLocale().locale === "ar";
+  return <p className="mt-2 text-xs text-muted-foreground">{ar ? "مُولَّد بالذكاء الاصطناعي — راجعه قبل الإرسال" : "AI-generated — review before sending"}</p>;
 }
 
 function useAiRun() {
@@ -40,7 +43,7 @@ function AiButton({ busy, children, onClick, disabled = false }: { busy: boolean
   return (
     <Button variant="outline" size="sm" disabled={busy || disabled} onClick={onClick}>
       {busy ? <LoaderCircle className="size-4 animate-spin" /> : <Sparkles className="size-4" />}
-      {busy ? "Working…" : children}
+      {busy ? (useLocale().locale === "ar" ? "جارٍ العمل…" : "Working…") : children}
     </Button>
   );
 }
@@ -50,17 +53,17 @@ function Review({ title, before, after, language, accept, retry, discard }: { ti
     <Dialog open onOpenChange={(open) => { if (!open) discard(); }}>
       <DialogContent className="max-h-[85dvh] max-w-3xl overflow-y-auto">
         <DialogTitle>{title}</DialogTitle>
-        <DialogDescription>Review the proposed changes before applying them.</DialogDescription>
+        <DialogDescription>{language === "ar" ? "راجع التغييرات المقترحة قبل تطبيقها." : "Review the proposed changes before applying them."}</DialogDescription>
         <div className="mt-4 grid gap-4 sm:grid-cols-2" dir={language === "ar" ? "rtl" : "ltr"}>
-          <div><h4 className="font-semibold">Before</h4><p className="mt-2 whitespace-pre-wrap text-sm">{before || "—"}</p></div>
-          <div><h4 className="font-semibold">After</h4><p className="mt-2 whitespace-pre-wrap text-sm">{after}</p></div>
+          <div><h4 className="font-semibold">{language === "ar" ? "قبل" : "Before"}</h4><p className="mt-2 whitespace-pre-wrap text-sm">{before || "—"}</p></div>
+          <div><h4 className="font-semibold">{language === "ar" ? "بعد" : "After"}</h4><p className="mt-2 whitespace-pre-wrap text-sm">{after}</p></div>
         </div>
         <AiNote />
-        <p className="text-xs text-muted-foreground">Fill in [X] and [X%] only with your actual results.</p>
+        <p className="text-xs text-muted-foreground">{language === "ar" ? "املأ [X] و[X%] بنتائجك الفعلية فقط." : "Fill in [X] and [X%] only with your actual results."}</p>
         <div className="mt-4 flex flex-wrap gap-2">
-          <Button onClick={accept}>Accept</Button>
-          <Button variant="outline" onClick={retry}>Try again</Button>
-          <Button variant="ghost" onClick={discard}>Discard</Button>
+          <Button onClick={accept}>{language === "ar" ? "قبول" : "Accept"}</Button>
+          <Button variant="outline" onClick={retry}>{language === "ar" ? "حاول مرة أخرى" : "Try again"}</Button>
+          <Button variant="ghost" onClick={discard}>{language === "ar" ? "تجاهل" : "Discard"}</Button>
         </div>
       </DialogContent>
     </Dialog>
@@ -95,9 +98,9 @@ export function TranslationCard({ cv, apply }: { cv: CV; apply: (patch: Partial<
   };
   return (
     <section className="space-y-3 border-b border-border px-2 py-5 sm:px-6">
-      <h3 className="flex items-center gap-2 font-semibold"><Languages className="size-4" />{empty ? `Your ${cv.cvLanguage === "ar" ? "Arabic" : "English"} CV is empty` : "CV translation"}</h3>
+      <h3 className="flex items-center gap-2 font-semibold"><Languages className="size-4" />{empty ? (cv.cvLanguage === "ar" ? "سيرتك العربية فارغة" : "Your English CV is empty") : builderCopy(cv.cvLanguage === "ar" ? "ar" : useLocale().locale).translate}</h3>
       <div className="flex flex-wrap gap-3">
-        <AiButton busy={busy} disabled={!hasContent(cv.content[source])} onClick={go}>Translate my {source === "en" ? "English CV to Arabic" : "Arabic CV to English"} with AI</AiButton>
+        <AiButton busy={busy} disabled={!hasContent(cv.content[source])} onClick={go}>{useLocale().locale === "ar" ? (source === "en" ? "ترجم سيرتي الإنجليزية إلى العربية" : "ترجم سيرتي العربية إلى الإنجليزية") : `Translate my ${source === "en" ? "English CV to Arabic" : "Arabic CV to English"} with AI`}</AiButton>
         {target === "ar" && (
           <select aria-label="Arabic digits" className={field + " max-w-52"} value={digits} onChange={(event) => setDigits(event.target.value as "western" | "indic")}>
             <option value="western">Western digits (0–9)</option>
@@ -150,7 +153,7 @@ export function SummaryTool({ cv, apply }: { cv: CV; apply: (summary: string) =>
         <select aria-label="Summary rewrite style" value={mode} className={field + " max-w-48"} onChange={(event) => setMode(event.target.value as typeof mode)}>
           {summaryModes.map((item) => <option key={item}>{item}</option>)}
         </select>
-        <AiButton busy={busy} disabled={!cv.summary.trim()} onClick={go}>Improve with AI</AiButton>
+        <AiButton busy={busy} disabled={!cv.summary.trim()} onClick={go}>{builderCopy(useLocale().locale).improveAi}</AiButton>
       </div>
       {applied && <AiNote />}
       {result && <Review title="Review summary" language={cv.cvLanguage} before={result.before} after={result.after} accept={() => { apply(result.after); setApplied(true); setResult(null); }} retry={() => { setResult(null); go(); }} discard={() => setResult(null)} />}
@@ -187,7 +190,7 @@ export function SkillsTool({ cv, apply }: { cv: CV; apply: (skills: string) => v
   const existing = cv.skills.split(/[,،\n]/).map((item) => item.trim()).filter(Boolean);
   return (
     <div className="mb-3 space-y-3">
-      <AiButton busy={busy} disabled={!cv.headline.trim()} onClick={go}>Suggest skills</AiButton>
+      <AiButton busy={busy} disabled={!cv.headline.trim()} onClick={go}>{builderCopy(useLocale().locale).suggestSkills}</AiButton>
       {result && (
         <div dir={cv.cvLanguage === "ar" ? "rtl" : "ltr"}>
           {(["hard", "soft", "extras"] as const).map((group) => (
@@ -245,7 +248,7 @@ export function AiDraftCard({ cv, apply }: { cv: CV; apply: (patch: Partial<CV>)
   };
   return (
     <section className="space-y-4 border-b border-border px-2 py-6 sm:px-6">
-      <h3 className="flex items-center gap-2 font-display text-xl"><Sparkles className="size-5" />Draft with AI</h3>
+      <h3 className="flex items-center gap-2 font-display text-xl"><Sparkles className="size-5" />{builderCopy(useLocale().locale).draftAi}</h3>
       <div className="grid gap-3 sm:grid-cols-2">
         <input aria-label="Target role" className={field} value={role} onChange={(event) => setRole(event.target.value)} placeholder="Target role" />
         <SectorPicker value={industry} jobTitle={role} onManual={() => setSectorManual(true)} onChange={setIndustry} />
@@ -253,7 +256,7 @@ export function AiDraftCard({ cv, apply }: { cv: CV; apply: (patch: Partial<CV>)
         <select aria-label="Seniority" className={field} value={seniority} onChange={(event) => setSeniority(event.target.value)}>{["Entry level", "Mid-level", "Senior", "Manager", "Director", "Executive"].map((item) => <option key={item}>{item}</option>)}</select>
       </div>
       <textarea aria-label="Key achievements notes" className={field} value={keywords} onChange={(event) => setKeywords(event.target.value)} placeholder="Key achievements and facts" />
-      <AiButton busy={busy} disabled={!role.trim()} onClick={go}>Draft with AI</AiButton>
+      <AiButton busy={busy} disabled={!role.trim()} onClick={go}>{builderCopy(useLocale().locale).draftAi}</AiButton>
       {applied && <AiNote />}
       {result && (
         <Dialog open onOpenChange={(open) => { if (!open) setResult(null); }}>
@@ -290,7 +293,7 @@ export function AtsTool({ cv, apply }: { cv: CV; apply: (patch: Partial<CV>) => 
   };
   return (
     <section className="space-y-3 border-b border-border px-2 py-6 sm:px-6">
-      <h3 className="font-display text-xl">Match a job description</h3>
+      <h3 className="font-display text-xl">{builderCopy(useLocale().locale).matchJob}</h3>
       <textarea aria-label="Job description" className={field} rows={5} value={job} onChange={(event) => setJob(event.target.value)} placeholder="Paste the job description" />
       <AiButton busy={busy} disabled={job.trim().length < 20} onClick={go}>Match this job</AiButton>
       {result && (
@@ -343,7 +346,7 @@ export function CvImport({ cv, apply }: { cv: CV; apply: (patch: Partial<CV>) =>
     <section className="space-y-2 px-2 sm:px-6">
       <Button variant="outline" disabled={busy} onClick={() => input.current?.click()}>
         {busy ? <LoaderCircle className="size-4 animate-spin" /> : <Upload className="size-4" />}
-        {busy ? "Reading CV…" : "Import existing CV with AI"}
+        {busy ? (useLocale().locale === "ar" ? "جارٍ قراءة السيرة…" : "Reading CV…") : builderCopy(useLocale().locale).importCv}
       </Button>
       <input ref={input} aria-label="Existing CV file" type="file" accept=".pdf,.docx,.txt,application/pdf,text/plain" hidden onChange={(event) => { const file = event.target.files?.[0]; if (file) upload(file); event.target.value = ""; }} />
       {applied && <AiNote />}
