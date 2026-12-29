@@ -15,6 +15,8 @@ export function AuthPage() {
   const navigate = useNavigate();
   const auth = useAuth();
   const resetToken = new URLSearchParams(search).get("reset") ?? "";
+  const verified = new URLSearchParams(search).get("verified") === "1";
+  const verifyFailed = new URLSearchParams(search).get("verify") === "invalid";
   const [tab, setTab] = useState<"login" | "signup" | "forgot" | "reset">(resetToken ? "reset" : pathname === "/login" ? "login" : "signup");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -49,14 +51,16 @@ export function AuthPage() {
     try {
       if (tab === "signup") {
         if (!termsAccepted) throw new Error("Please accept the Terms & Fair-Use Policy to create an account.");
-        await auth.signup({ name, email, password });
+        const created = await auth.signup({ name, email, password });
         await fetch("/api/usage/terms-accept", {
           method: "POST",
           credentials: "same-origin",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ termsVersion: TERMS_VERSION }),
         }).catch(() => undefined);
-        setNotice("Check your email for a verification link. Checkout stays locked until the email is verified.");
+        setNotice(created.verificationEmailSent === false
+          ? "Your account is ready, but the verification email could not be sent. Use Resend verification email, or contact support@cvgulfpro.com."
+          : "Check your email for a verification link. Checkout stays locked until the email is verified.");
         return;
       }
       else if (tab === "forgot") {
@@ -125,12 +129,17 @@ export function AuthPage() {
               <span>I agree to the <Link to="/terms" className="font-semibold text-gold-700 underline">Terms &amp; Fair-Use Policy</Link> ({TERMS_VERSION}).</span>
             </label>
           )}
+          {verified && <p className="mt-4 text-sm text-navy-900/80">Your email is verified. You can sign in and continue to checkout.</p>}
+          {verifyFailed && <p className="mt-4 text-sm text-red-800">This verification link is invalid or has expired. Sign in and resend a new link.</p>}
           {error && <p className="mt-4 text-sm text-red-800">{error}</p>}
           {notice && <p className="mt-4 text-sm text-navy-900/80">{notice}</p>}
           <TurnstileField />
           {verifyToken && <button type="button" disabled={busy} className="mt-4 w-full rounded-xl bg-gold-600 py-3 text-sm font-semibold text-navy-950" onClick={() => void verifyFromLink()}>Verify email</button>}
           {auth.user && !auth.user.emailVerified && (
-            <button type="button" className="mt-3 w-full rounded-xl bg-white py-3 text-sm font-semibold ring-1 ring-black/10" onClick={() => void fetch("/api/auth/resend-verification", { method: "POST", credentials: "include" }).then(() => setNotice("If this account still needs verification, a new email has been sent."))}>Resend verification email</button>
+            <button type="button" className="mt-3 w-full rounded-xl bg-white py-3 text-sm font-semibold ring-1 ring-black/10" onClick={() => void fetch("/api/auth/resend-verification", { method: "POST", credentials: "include" }).then(async (response) => {
+              const payload = (await response.json().catch(() => ({}))) as { message?: string };
+              setNotice(payload.message || (response.ok ? "If this account still needs verification, a new email has been sent." : "The verification email could not be sent. Please try again later or contact support@cvgulfpro.com."));
+            })}>Resend verification email</button>
           )}
           <button type="submit" disabled={busy} className="mt-6 w-full rounded-xl bg-navy-900 py-3 text-sm font-semibold text-sand-50 disabled:opacity-60">{busy ? "Please wait…" : tab === "signup" ? "Create account" : tab === "forgot" ? "Send reset link" : tab === "reset" ? "Save new password" : "Log in"}</button>
           <p className="mt-4 text-center text-xs text-navy-900/50">Need help with a payment? <Link to="/support" className="font-semibold text-gold-700">Contact support</Link></p>

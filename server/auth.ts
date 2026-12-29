@@ -125,12 +125,30 @@ async function issueVerificationToken(account: Account, origin: string) {
     await redis(["SET", `cvgulf:verify:${hashToken(token)}`, JSON.stringify(record), "EX", Math.ceil(VERIFY_TTL_MS / 1000)]);
   }
   const link = `${origin}/api/auth/verify?token=${encodeURIComponent(token)}`;
-  await sendTransactionalEmail({
+  const delivery = await sendTransactionalEmail({
     to: account.email,
     subject: "Verify your CV Gulf Pro email",
     text: `Confirm this email address to use checkout and membership on CV Gulf Pro.\n\n${link}\n\nThis link expires in 24 hours and can be used once.`,
   });
-  return token;
+  return { token, sent: delivery.sent, reason: delivery.reason };
+}
+
+function verificationEmailMessage(sent: boolean) {
+  return sent
+    ? "Check your email for a verification link. Checkout stays locked until the email is verified."
+    : "Your account is ready, but the verification email could not be sent. Use Resend verification email, or contact support@cvgulfpro.com.";
+}
+
+function redirectTo(location: string, extraHeaders?: Headers) {
+  const headers = extraHeaders ?? new Headers();
+  headers.set("location", location);
+  headers.set("cache-control", "no-store");
+  return new Response(null, { status: 302, headers });
+}
+
+function wantsHtml(request: Request) {
+  const accept = request.headers.get("accept") ?? "";
+  return request.method === "GET" && accept.includes("text/html");
 }
 
 export function peekVerificationTokenForTests(email: string): string | null {
@@ -450,11 +468,20 @@ async function authRouteInner(request: Request, action: "signup" | "login" | "lo
       const raw = await bodyOf(request);
       token = typeof raw === "object" && raw && "token" in raw ? String((raw as { token?: string }).token ?? "") : "";
     }
-    if (!token) return json({ error: "Verification token is required.", code: "invalid" }, 400);
+    if (!token) {
+      if (wantsHtml(request)) return redirectTo("/login?verify=invalid");
+      return json({ error: "Verification token is required.", code: "invalid" }, 400);
+    }
     const record = await consumeVerificationToken(token);
-    if (!record) return json({ error: "This verification link is invalid or has expired.", code: "invalid_token" }, 400);
+    if (!record) {
+      if (wantsHtml(request)) return redirectTo("/login?verify=invalid");
+      return json({ error: "This verification link is invalid or has expired.", code: "invalid_token" }, 400);
+    }
     const account = (await readStoredById(record.accountId)) ?? (await readStored(record.email));
-    if (!account) return json({ error: "This verification link is invalid or has expired.", code: "invalid_token" }, 400);
+    if (!account) {
+      if (wantsHtml(request)) return redirectTo("/login?verify=invalid");
+      return json({ error: "This verification link is invalid or has expired.", code: "invalid_token" }, 400);
+    }
     account.emailVerified = true;
     const pending = pendingEmailEntitlements.get(account.email) || pendingEntitlements.get(account.id);
     if (pending?.unlocked) {
@@ -462,6 +489,10 @@ async function authRouteInner(request: Request, action: "signup" | "login" | "lo
       account.paymentReference = pending.paymentReference;
     }
     await saveStored(account);
+    if (wantsHtml(request)) {
+      const verified = authResponse(request, account, 200, { user: publicUser(account), verified: true });
+      return redirectTo("/login?verified=1", new Headers(verified.headers));
+    }
     return authResponse(request, account, 200, { user: publicUser(account), verified: true });
   }
   if (action === "me") {
@@ -553,8 +584,17 @@ async function authRouteInner(request: Request, action: "signup" | "login" | "lo
     const account = await readAccount(request, session.email);
     if (!account) return json({ error: "Sign in to resend the verification email.", code: "unauthorized" }, 401);
     if (account.emailVerified) return json({ ok: true, alreadyVerified: true });
-    lastIssuedVerifyToken = await issueVerificationToken(account, new URL(request.url).origin);
-    return json({ ok: true, message: "If this account still needs verification, a new email has been sent." });
+    const issued = await issueVerificationToken(account, new URL(request.url).origin);
+    lastIssuedVerifyToken = issued.token;
+    if (!issued.sent) {
+      return json({
+        ok: false,
+        sent: false,
+        code: issued.reason || "email_send_failed",
+        message: "The verification email could not be sent. Please try again later or contact support@cvgulfpro.com.",
+      }, 503);
+    }
+    return json({ ok: true, sent: true, message: "If this account still needs verification, a new email has been sent." });
   }
 
   if (action === "unlock") {
@@ -599,8 +639,14 @@ async function authRouteInner(request: Request, action: "signup" | "login" | "lo
     const { salt, passwordHash } = hashPassword(parsed.data.password);
     const account: Account = { id: randomBytes(12).toString("base64url"), email, name: parsed.data.name, salt, passwordHash, unlocked: false, emailVerified: false };
     await saveStored(account);
-    lastIssuedVerifyToken = await issueVerificationToken(account, new URL(request.url).origin);
-    return authResponse(request, account, 201, { user: publicUser(account), verificationRequired: true });
+    const issued = await issueVerificationToken(account, new URL(request.url).origin);
+    lastIssuedVerifyToken = issued.token;
+    return authResponse(request, account, 201, {
+      user: publicUser(account),
+      verificationRequired: true,
+      verificationEmailSent: issued.sent,
+      message: verificationEmailMessage(issued.sent),
+    });
   }
 
   const parsed = LoginInput.safeParse(raw);

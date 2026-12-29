@@ -6,7 +6,7 @@ export type SessionUser = { id: string; email: string; name: string; unlocked: b
 type AuthApi = {
   user: SessionUser | null;
   ready: boolean;
-  signup: (input: { name: string; email: string; password: string }) => Promise<SessionUser>;
+  signup: (input: { name: string; email: string; password: string }) => Promise<SessionUser & { verificationEmailSent?: boolean; message?: string }>;
   login: (input: { email: string; password: string }) => Promise<SessionUser>;
   logout: () => Promise<void>;
   unlock: () => Promise<SessionUser>;
@@ -28,6 +28,8 @@ async function send(path: string, body?: unknown) {
     redirectUrl?: string;
     alreadyUnlocked?: boolean;
     reference?: string;
+    message?: string;
+    verificationEmailSent?: boolean;
   };
   if (!response.ok) throw new Error(payload.error || "Please try again.");
   return payload;
@@ -75,7 +77,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const next = payload.user;
       if (!next) throw new Error("The account could not be created.");
       setUser(next);
-      return next;
+      return { ...next, verificationEmailSent: payload.verificationEmailSent, message: payload.message };
     },
     async login(input) {
       const payload = await send("/api/auth/login", input);
