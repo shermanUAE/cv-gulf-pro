@@ -63,10 +63,29 @@
       "source": "/api/payments/paynow/status",
       "destination": "/api/payments/paynow/initiate?__cvgp_path=status"
     },
-    {
-      "source": "/((?!api/|assets/|images/|fonts/|robots\\.txt|sitemap\\.xml|favicon\\.svg|favicon\\.ico|og-image\\.png).*)",
-      "destination": "/index.html"
-    }
+    { "source": "/", "destination": "/index.html" },
+    { "source": "/builder", "destination": "/index.html" },
+    { "source": "/cover-letter", "destination": "/index.html" },
+    { "source": "/resignation-letter", "destination": "/index.html" },
+    { "source": "/insights", "destination": "/index.html" },
+    { "source": "/salary-guide", "destination": "/index.html" },
+    { "source": "/faq", "destination": "/index.html" },
+    { "source": "/jobs", "destination": "/index.html" },
+    { "source": "/support", "destination": "/index.html" },
+    { "source": "/uae-guide", "destination": "/index.html" },
+    { "source": "/dashboard", "destination": "/index.html" },
+    { "source": "/toolkit", "destination": "/index.html" },
+    { "source": "/applications", "destination": "/index.html" },
+    { "source": "/mock-interview", "destination": "/index.html" },
+    { "source": "/auth", "destination": "/index.html" },
+    { "source": "/login", "destination": "/index.html" },
+    { "source": "/signup", "destination": "/index.html" },
+    { "source": "/uae-overstay-fines", "destination": "/index.html" },
+    { "source": "/platinum", "destination": "/index.html" },
+    { "source": "/terms", "destination": "/index.html" },
+    { "source": "/privacy", "destination": "/index.html" },
+    { "source": "/refund", "destination": "/index.html" },
+    { "source": "/admin", "destination": "/index.html" }
   ],
   "functions": {
     "api/**/*.ts": {
@@ -76,7 +95,7 @@
   "crons": [
     {
       "path": "/api/cron/job-alerts",
-      "schedule": "0 8 * * 1"
+      "schedule": "0 8 * * *"
     },
     {
       "path": "/api/cron/verify-guide-facts",

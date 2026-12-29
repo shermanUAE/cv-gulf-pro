@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { postAi } from "../lib/ai-client";
 import { publicError } from "../lib/public-error";
 import type { CV } from "../lib/builder-model";
+import { useLocale } from "../lib/i18n";
+import { usePlatformStatus } from "../lib/platform-status";
 
 type Job = { title: string; url: string; source: string; snippet: string; score: number | null; why: string };
 type JobResponse = { mode: "setup" | "live"; jobs: Job[] };
@@ -32,6 +34,8 @@ function readSavedAlert(): SavedAlert | null {
 }
 
 export function WhatsAppJobAlerts({ defaultRole = "" }: { defaultRole?: string }) {
+  const { locale } = useLocale();
+  const { whatsappConfigured } = usePlatformStatus();
   const [phone, setPhone] = useState("+971");
   const [roles, setRoles] = useState(defaultRole);
   const [emirate, setEmirate] = useState("Dubai");
@@ -131,10 +135,19 @@ export function WhatsAppJobAlerts({ defaultRole = "" }: { defaultRole?: string }
     setBusy(false);
   }
 
+  if (!whatsappConfigured) {
+    return (
+      <div id="whatsapp-alerts">
+        <h2 className="font-display mt-0 text-2xl">{locale === "ar" ? "تنبيهات وظائف عبر واتساب" : "WhatsApp Job Alerts"}</h2>
+        <p className="text-sm text-navy-900/70">{locale === "ar" ? "قريبًا. لن تُرسل أي رسالة حتى يتم تشغيل الخدمة." : "Coming soon. No message is sent until this service is switched on."}</p>
+      </div>
+    );
+  }
+
   return (
     <div id="whatsapp-alerts">
-      <h2 className="font-display mt-0 text-2xl">WhatsApp Job Alerts</h2>
-      <p className="text-sm text-navy-900/60">Get UAE job matches for your target roles on WhatsApp. Included with 49 AED lifetime access.</p>
+      <h2 className="font-display mt-0 text-2xl">{locale === "ar" ? "تنبيهات وظائف عبر واتساب" : "WhatsApp Job Alerts"}</h2>
+      <p className="text-sm text-navy-900/70">{locale === "ar" ? "احصل على مطابقات وظائف الإمارات لأدوارك المستهدفة عبر واتساب. مشمولة مع وصول ٤٩ درهمًا مدى الحياة." : "Get UAE job matches for your target roles on WhatsApp. Included with 49 AED lifetime access."}</p>
       <label className="mt-3 block text-sm">
         <span className="text-[10px] font-bold tracking-wider uppercase">WhatsApp number (UAE)</span>
         <input className="control mt-1" dir="ltr" inputMode="tel" autoComplete="tel" placeholder="+971 50 123 4567" value={phone} onChange={(event) => setPhone(event.target.value)} />

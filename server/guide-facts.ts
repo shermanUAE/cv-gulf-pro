@@ -175,6 +175,9 @@ export async function verifyGuideFactsCronRoute(request: Request): Promise<Respo
   if (request.method !== "GET" && request.method !== "POST") {
     return json({ error: "Method not allowed", code: "method" }, 405);
   }
+  const { requireCronAuth } = await import("./cron-auth.js");
+  const denied = requireCronAuth(request);
+  if (denied) return denied;
   const facts = await listGuideFacts();
   const summary = getStaleFactSummary(facts);
   if (summary.stale30Count > 0) {

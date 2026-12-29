@@ -4,10 +4,12 @@ import { Parallax } from "./Parallax";
 import { SiteFooter, SiteHeader } from "./SiteHeader";
 import { useLocale } from "../lib/i18n";
 import { landingCopy } from "../lib/page-copy";
+import { usePlatformStatus } from "../lib/platform-status";
 
 export function Landing() {
   const { locale } = useLocale();
-  const copy = landingCopy(locale);
+  const { whatsappConfigured } = usePlatformStatus();
+  const copy = landingCopy(locale, whatsappConfigured);
   const showcases = [
     { id: "classic", name: locale === "ar" ? "كلاسيكي" : "Classic", image: "/images/template-classic.png", body: copy.classicBody },
     { id: "modern", name: locale === "ar" ? "عصري" : "Modern", image: "/images/template-modern.png", body: copy.modernBody },
