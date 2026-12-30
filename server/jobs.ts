@@ -2,7 +2,7 @@ import { z } from "zod";
 import { grokJson, extractJsonText } from "./grok.js";
 import { json, post, rateLimit } from "./http.js";
 import { readCurrentUser } from "./auth.js";
-import { hashIdentifier } from "./ratelimit.js";
+import { createHash } from "node:crypto";
 import { AiError } from "../src/lib/ai-schemas.js";
 import { aggregateJobs, normaliseSearchQuery } from "./job-aggregator.js";
 import { jobsConfigured } from "./job-adapters.js";
@@ -119,6 +119,10 @@ function jobSearchClientIp(request: Request) {
   );
 }
 
+function stableRateKey(value: string) {
+  return createHash("sha256").update(value).digest("hex").slice(0, 32);
+}
+
 async function incrementJobSearchCounter(key: string) {
   const url = process.env.UPSTASH_REDIS_REST_URL?.replace(/\/$/, "");
   const token = process.env.UPSTASH_REDIS_REST_TOKEN;
@@ -151,12 +155,11 @@ async function limitJobSearch(request: Request) {
   await rateLimit(request);
   const bucket = Math.floor(Date.now() / (10 * 60 * 1000));
   const ip = jobSearchClientIp(request);
-  const ipCount = await incrementJobSearchCounter(`cvgulf:jobs:rl:ip:${hashIdentifier(ip)}:${bucket}`);
-  console.info(JSON.stringify({ event: "job_search_limit", count: ipCount }));
+  const ipCount = await incrementJobSearchCounter(`cvgulf:jobs:rl:ip:${stableRateKey(ip)}:${bucket}`);
   if (ipCount > 60) throw new AiError(429, "rate_limit", "Too many requests. Please wait a few minutes and try again.");
   const user = await readCurrentUser(request);
   if (user) {
-    const userCount = await incrementJobSearchCounter(`cvgulf:jobs:rl:user:${hashIdentifier(user.id)}:${bucket}`);
+    const userCount = await incrementJobSearchCounter(`cvgulf:jobs:rl:user:${stableRateKey(user.id)}:${bucket}`);
     if (userCount > 60) throw new AiError(429, "rate_limit", "Too many requests. Please wait a few minutes and try again.");
   }
 }
@@ -203,7 +206,7 @@ export async function searchJobsRoute(request: Request): Promise<Response> {
     const user = await readCurrentUser(request);
     if (user) {
       const bucket = Math.floor(Date.now() / (10 * 60 * 1000));
-      const userCount = await incrementJobSearchCounter(`cvgulf:jobs:rl:user:${hashIdentifier(user.id)}:${bucket}`);
+      const userCount = await incrementJobSearchCounter(`cvgulf:jobs:rl:user:${stableRateKey(user.id)}:${bucket}`);
       if (userCount > 60) return json({ error: "Too many requests. Please wait a few minutes and try again.", code: "rate_limit" }, 429);
     }
   } catch (error) {
