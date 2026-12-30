@@ -85,7 +85,23 @@ describe("PR review fixes", () => {
 
   it("finds the latest add-on payment in production from Redis with no memory fallback", async () => {
     process.env.CVGP_TEST_PRODUCTION = "true";
+    process.env.PAYNOW_INTEGRATION_ID = "12345";
+    process.env.PAYNOW_INTEGRATION_KEY = KEY;
     installRedisMock();
+    const redisFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("initiatetransaction")) {
+        const fields: Record<string, string> = {
+          status: "Ok",
+          browserurl: "https://www.paynow.co.zw/interface/browse",
+          pollurl: "https://www.paynow.co.zw/interface/poll",
+        };
+        fields.hash = computePaynowHash(fields, KEY);
+        return new Response(new URLSearchParams(fields).toString());
+      }
+      return redisFetch(input, init);
+    }) as typeof fetch;
     const cookie = await signup("addon-prod@example.com");
     const initiate = await route(new Request("https://www.cvgulfpro.com/api/payments/addon/initiate", {
       method: "POST",

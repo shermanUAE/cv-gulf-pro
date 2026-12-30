@@ -139,7 +139,7 @@ export function normalisedQueryKey(query: JobSearchQuery) {
 }
 
 export function providerCacheKey(provider: string, query: JobSearchQuery) {
-  return `cvgulf:jobs:v5:${provider}:${normalisedQueryKey(query)}`;
+  return `cvgulf:jobs:v6:${provider}:${normalisedQueryKey(query)}`;
 }
 
 export function cacheKeyFor(query: JobSearchQuery) {
@@ -391,6 +391,19 @@ async function loadProvider(adapter: JobAdapter, query: JobSearchQuery): Promise
 
   const task = (async (): Promise<ProviderLoad> => {
     try {
+      if (adapter.id === "jooble" && query.country !== "UAE") {
+        return {
+          jobs: [],
+          summary: {
+            id: adapter.id,
+            label: adapter.label,
+            count: 0,
+            status: "skipped",
+            latencyMs: Date.now() - started,
+            reason: "not_covered",
+          },
+        };
+      }
       if (paidProviderDailyCap(adapter.id) != null) {
         const allowed = await consumePaidProviderCall(adapter.id);
         if (!allowed) {

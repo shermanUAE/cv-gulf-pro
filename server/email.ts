@@ -1,7 +1,11 @@
 let lastEmailForTests: { to: string; subject: string; text: string } | null = null;
 
+function emailDebugEnabled() {
+  return Boolean(process.env.VITEST) || process.env.NODE_ENV === "test";
+}
+
 export function peekLastTransactionalEmailForTests() {
-  return lastEmailForTests;
+  return emailDebugEnabled() ? lastEmailForTests : null;
 }
 
 export function resetLastTransactionalEmailForTests() {
@@ -13,7 +17,9 @@ export async function sendTransactionalEmail(input: {
   subject: string;
   text: string;
 }): Promise<{ sent: boolean; reason?: string }> {
-  lastEmailForTests = { to: input.to, subject: input.subject, text: input.text };
+  if (emailDebugEnabled()) {
+    lastEmailForTests = { to: input.to, subject: input.subject, text: input.text };
+  }
   const resendKey = process.env.RESEND_API_KEY?.trim();
   const fromEmail = process.env.RESEND_FROM_EMAIL?.trim() || process.env.SUPPORT_FROM_EMAIL?.trim() || "CV Gulf Pro <support@cvgulfpro.com>";
   if (!resendKey) {

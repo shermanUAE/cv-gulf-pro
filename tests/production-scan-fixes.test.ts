@@ -1,11 +1,11 @@
 import { existsSync, readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { markEmailVerifiedForTests, peekResetTokenForTests, resetAuthStoreForTests } from "../server/auth.js";
+import { markEmailVerifiedForTests, peekResetTokenForTests, resetAuthStoreForTests, saveAccountLocale } from "../server/auth.js";
 import { resetAiMeteringForTests, setBreakerState } from "../server/ai-metering.js";
 import { peekLastTransactionalEmailForTests, resetLastTransactionalEmailForTests } from "../server/email.js";
 import { firecrawlAdapter, joobleAdapter } from "../server/job-adapters.js";
 import { aggregateJobs, resetJobCacheForTests } from "../server/job-aggregator.js";
-import { latestPaymentForUser, resetPaynowStoreForTests } from "../server/payments-paynow.js";
+import { latestPaymentForUser, redactEmails, resetPaynowStoreForTests } from "../server/payments-paynow.js";
 import { resetRateLimitMemoryForTests } from "../server/ratelimit.js";
 import { route } from "../server/router.js";
 import { resetUsageStoreForTests } from "../server/usage.js";
@@ -296,6 +296,38 @@ describe("Production scan fixes", () => {
     expect(jooble?.reason).toBe("not_covered");
     expect(jooble?.error).toBeUndefined();
     expect(joobleCalls).toBe(0);
+    process.env.JOOBLE_DAILY_CAP = "1";
+    resetJobCacheForTests();
+    await aggregateJobs({
+      keywords: "teacher",
+      country: "KSA",
+      emirate: "",
+      recency: "",
+      jobType: "",
+      salaryMin: null,
+      source: "",
+      limit: 10,
+    });
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      if (String(input).includes("jooble")) {
+        joobleCalls += 1;
+        return new Response(JSON.stringify({ jobs: [] }), { status: 200, headers: { "content-type": "application/json" } });
+      }
+      return new Response("{}", { status: 500 });
+    }) as typeof fetch;
+    const uae = await aggregateJobs({
+      keywords: "teacher",
+      country: "UAE",
+      emirate: "Dubai",
+      recency: "",
+      jobType: "",
+      salaryMin: null,
+      source: "",
+      limit: 10,
+    });
+    expect(uae.sources.find((item) => item.id === "jooble")?.status).not.toBe("capped");
+    expect(joobleCalls).toBe(1);
+    delete process.env.JOOBLE_DAILY_CAP;
     await expect(joobleAdapter.search({
       keywords: "teacher",
       country: "KSA",
@@ -370,5 +402,68 @@ describe("Production scan fixes", () => {
       readFileSync(new URL("../public/sitemap.xml", import.meta.url), "utf8"),
     ].join("\n").toLowerCase();
     expect(publicBlob).not.toMatch(/zimbabwe|shermax|harare|\bfze\b/);
+    expect(privacy.privacyAiBody).toContain("only to deliver the service");
+    expect(privacy.privacyRetentionBody).toContain("30 days");
+    expect(privacy.privacyWhatsappBody).toContain("STOP");
+    expect(refund.refundTimingBody).toContain("7 business days");
+  });
+
+  it("redacts masked emails that use asterisks in the domain", () => {
+    expect(redactEmails("merchant a***@g***.com failed")).toBe("merchant [redacted-email] failed");
+    expect(redactEmails("s****@*****.co.zw test mode")).toBe("[redacted-email] test mode");
+  });
+
+  it("returns 503 and saves no add-on order when PayNow is unconfigured", async () => {
+    delete process.env.PAYNOW_INTEGRATION_ID;
+    delete process.env.PAYNOW_INTEGRATION_KEY;
+    const email = `addon.off.${Date.now()}@example.com`;
+    const { cookie } = await signup(email);
+    await markEmailVerifiedForTests(email);
+    const init = await route(new Request("https://www.cvgulfpro.com/api/payments/addon/initiate", {
+      method: "POST",
+      headers: { cookie, "content-type": "application/json" },
+      body: JSON.stringify({ addonType: "credit_pack_25" }),
+    }));
+    expect(init.status).toBe(503);
+    const body = (await init.json()) as { error: string; reference?: string };
+    expect(body.error).toBe("Payment could not be started. Please try again or contact support@cvgulfpro.com.");
+    expect(body.reference).toBeUndefined();
+    const status = await route(new Request("https://www.cvgulfpro.com/api/payments/addon/status", { headers: { cookie } }));
+    expect(status.status).toBe(404);
+  });
+
+  it("keeps last-email memory in test mode only", async () => {
+    const email = `mail.mem.${Date.now()}@example.com`;
+    await signup(email, "en");
+    expect(peekLastTransactionalEmailForTests()?.to).toBe(email);
+    const previousVitest = process.env.VITEST;
+    const previousNode = process.env.NODE_ENV;
+    delete process.env.VITEST;
+    process.env.NODE_ENV = "production";
+    process.env.VERCEL_ENV = "production";
+    expect(peekLastTransactionalEmailForTests()).toBeNull();
+    process.env.VITEST = previousVitest;
+    process.env.NODE_ENV = previousNode;
+    delete process.env.VERCEL_ENV;
+  });
+
+  it("persists locale with a targeted field write instead of rewriting the whole account", async () => {
+    const commands: string[] = [];
+    process.env.UPSTASH_REDIS_REST_URL = "https://example.upstash.io";
+    process.env.UPSTASH_REDIS_REST_TOKEN = "test-token";
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (!String(input).includes("upstash.io")) return originalFetch(input, init);
+      const command = JSON.parse(String(init?.body ?? "[]")) as Array<string | number>;
+      commands.push(command.map(String).join(" "));
+      return Response.json({ result: "OK" });
+    }) as typeof fetch;
+
+    const email = `locale.field.${Date.now()}@example.com`;
+    await saveAccountLocale(email, "ar");
+    expect(commands).toEqual([`SET cvgulf:user:locale:${email} ar`]);
+    expect(commands.some((command) => command.startsWith(`SET cvgulf:user:${email} `))).toBe(false);
+    delete process.env.UPSTASH_REDIS_REST_URL;
+    delete process.env.UPSTASH_REDIS_REST_TOKEN;
+    globalThis.fetch = originalFetch;
   });
 });

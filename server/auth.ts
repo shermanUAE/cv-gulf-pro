@@ -226,6 +226,27 @@ function accountKey(email: string) {
   return `cvgulf:user:${email}`;
 }
 
+function localeKey(email: string) {
+  return `cvgulf:user:locale:${email}`;
+}
+
+async function readAccountLocale(email: string): Promise<"en" | "ar" | null> {
+  if (!platformStatus().storageConfigured) return null;
+  const reply = await redis(["GET", localeKey(email)]);
+  if (!reply.ok) return null;
+  return reply.result === "ar" || reply.result === "en" ? reply.result : null;
+}
+
+export async function saveAccountLocale(email: string, locale: "en" | "ar") {
+  const local = memory.get(email);
+  if (local) local.locale = locale;
+  const byId = local ? memoryById.get(local.id) : undefined;
+  if (byId) byId.locale = locale;
+  if (platformStatus().storageConfigured) {
+    await redis(["SET", localeKey(email), locale]);
+  }
+}
+
 function assertAccountStore() {
   if (redisRequired() && !platformStatus().storageConfigured) {
     throw new AccountStoreError("Account storage requires Redis in production.");
@@ -236,7 +257,11 @@ async function readStored(email: string) {
   assertAccountStore();
   if (!redisRequired()) {
     const local = memory.get(email);
-    if (local) return local;
+    if (local) {
+      const storedLocale = await readAccountLocale(email);
+      if (storedLocale) local.locale = storedLocale;
+      return local;
+    }
   }
   if (platformStatus().storageConfigured) {
     const reply = await redis(["GET", accountKey(email)]);
@@ -250,6 +275,8 @@ async function readStored(email: string) {
       const account = JSON.parse(raw) as Account;
       if (account.email) {
         if (account.emailVerified === undefined) account.emailVerified = false;
+        const storedLocale = await readAccountLocale(account.email);
+        if (storedLocale) account.locale = storedLocale;
         memory.set(account.email, account);
         memoryById.set(account.id, account);
       }
@@ -337,6 +364,8 @@ async function readStoredById(accountId: string) {
     if (typeof reply.result === "string" && reply.result) {
       try {
         const account = JSON.parse(reply.result) as Account;
+        const storedLocale = await readAccountLocale(account.email);
+        if (storedLocale) account.locale = storedLocale;
         memory.set(account.email, account);
         memoryById.set(account.id, account);
         return account;
@@ -549,8 +578,7 @@ async function authRouteInner(request: Request, action: "signup" | "login" | "lo
         lastIssuedResetToken = token;
         const locale = localeFromBody(raw, account.locale ?? "en");
         if (locale !== account.locale) {
-          account.locale = locale;
-          await saveStored(account);
+          await saveAccountLocale(account.email, locale);
         }
         const link = `${new URL(request.url).origin}/login?reset=${encodeURIComponent(token)}`;
         await sendTransactionalEmail({
@@ -609,8 +637,8 @@ async function authRouteInner(request: Request, action: "signup" | "login" | "lo
     const raw = await bodyOf(request);
     const locale = localeFromBody(raw, account.locale ?? "en");
     if (locale !== account.locale) {
+      await saveAccountLocale(account.email, locale);
       account.locale = locale;
-      await saveStored(account);
     }
     const issued = await issueVerificationToken(account, new URL(request.url).origin, locale);
     lastIssuedVerifyToken = issued.token;
@@ -667,6 +695,7 @@ async function authRouteInner(request: Request, action: "signup" | "login" | "lo
     const { salt, passwordHash } = hashPassword(parsed.data.password);
     const account: Account = { id: randomBytes(12).toString("base64url"), email, name: parsed.data.name, salt, passwordHash, unlocked: false, emailVerified: false, locale: parsed.data.locale ?? "en" };
     await saveStored(account);
+    await saveAccountLocale(account.email, account.locale ?? "en");
     const issued = await issueVerificationToken(account, new URL(request.url).origin, account.locale);
     lastIssuedVerifyToken = issued.token;
     return authResponse(request, account, 201, {

@@ -90,7 +90,12 @@ export function Jobs() {
 
   useEffect(() => {
     const shell = document.getElementById("jobs-lcp-shell");
-    if (shell) shell.hidden = true;
+    if (!shell) return;
+    shell.classList.add("is-fading");
+    const timer = window.setTimeout(() => {
+      shell.hidden = true;
+    }, 180);
+    return () => window.clearTimeout(timer);
   }, []);
 
   async function search(next = role) {

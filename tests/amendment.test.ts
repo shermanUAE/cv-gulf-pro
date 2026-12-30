@@ -305,8 +305,18 @@ describe("CV Gulf Pro Amendment — Section 14 Acceptance & Security Suite", () 
   });
 
   it("PayNow add-on checkout is priced in USD (credit pack 7.90 USD, extra mock interview 2.45 USD)", async () => {
-    delete process.env.PAYNOW_INTEGRATION_ID;
-    delete process.env.PAYNOW_INTEGRATION_KEY;
+    process.env.PAYNOW_INTEGRATION_ID = "12345";
+    process.env.PAYNOW_INTEGRATION_KEY = "test-secret-key-123";
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("initiatetransaction")) {
+        const fields: Record<string, string> = { status: "Ok", browserurl: "https://www.paynow.co.zw/interface/browse", pollurl: "https://www.paynow.co.zw/interface/poll" };
+        fields.hash = createHash("sha512").update(fields.status + fields.browserurl + fields.pollurl + process.env.PAYNOW_INTEGRATION_KEY).digest("hex").toUpperCase();
+        return new Response(new URLSearchParams(fields).toString());
+      }
+      return originalFetch(input);
+    }) as typeof fetch;
     const cookie = await createSignedUpCookie("usd-pack@example.com");
     for (const [addonType, expected] of [["credit_pack_25", 7.9], ["extra_mock_interview", 2.45]] as const) {
       const res = await addonInitiateRoute(
@@ -322,6 +332,7 @@ describe("CV Gulf Pro Amendment — Section 14 Acceptance & Security Suite", () 
       expect(body.amountUsd).toBe(expected);
       expect(body.amount).toBe(expected.toFixed(2));
     }
+    globalThis.fetch = originalFetch;
     const cfg = await (await route(new Request("https://www.cvgulfpro.com/api/plan-config"))).json();
     expect(cfg.creditPack25PriceUsd).toBe(7.9);
     expect(cfg.aedPerUsd).toBe(3.6725);

@@ -17,8 +17,14 @@ export function PrivacyPage() {
           <p>{copy.privacyCollectBody}</p>
           <h2 className="font-display text-2xl text-navy-900">{copy.privacyUseTitle}</h2>
           <p>{copy.privacyUseBody}</p>
+          <h2 className="font-display text-2xl text-navy-900">{copy.privacyAiTitle}</h2>
+          <p>{copy.privacyAiBody}</p>
           <h2 className="font-display text-2xl text-navy-900">{copy.privacyPayTitle}</h2>
           <p>{copy.privacyPayBody}</p>
+          <h2 className="font-display text-2xl text-navy-900">{copy.privacyWhatsappTitle}</h2>
+          <p>{copy.privacyWhatsappBody}</p>
+          <h2 className="font-display text-2xl text-navy-900">{copy.privacyRetentionTitle}</h2>
+          <p>{copy.privacyRetentionBody}</p>
           <h2 className="font-display text-2xl text-navy-900">{copy.privacyRightsTitle}</h2>
           <p>{copy.privacyRightsBody}</p>
           <h2 className="font-display text-2xl text-navy-900">{copy.privacyContactTitle}</h2>
@@ -43,6 +49,8 @@ export function RefundPage() {
           <p>{copy.refundBody}</p>
           <h2 className="font-display text-2xl text-navy-900">{copy.refundHowTitle}</h2>
           <p>{copy.refundHowBody}</p>
+          <h2 className="font-display text-2xl text-navy-900">{copy.refundTimingTitle}</h2>
+          <p>{copy.refundTimingBody}</p>
           <p>
             <Link to="/support" className="font-semibold text-gold-700 underline">{locale === "ar" ? "صفحة الدعم" : "Support page"}</Link>
           </p>

@@ -611,12 +611,14 @@ export async function addonInitiateRoute(request: Request): Promise<Response> {
     paymentProviderConfigured: configured,
   };
   if (!configured || !integrationId || !integrationKey) {
-    await saveAddonOrder(order);
-    return json({
-      ...base,
-      redirectUrl: null,
-      message: "Order created. Payment checkout activates once PayNow credentials are configured in Vercel.",
-    });
+    return json(
+      {
+        configured: false,
+        code: "paynow_not_configured",
+        error: "Payment could not be started. Please try again or contact support@cvgulfpro.com.",
+      },
+      503,
+    );
   }
 
   const origin = new URL(request.url).origin;
@@ -646,7 +648,7 @@ export async function addonInitiateRoute(request: Request): Promise<Response> {
     const parsedResponse = Object.fromEntries(new URLSearchParams(await response.text()).entries());
     if (parsedResponse.status?.toLowerCase() !== "ok" || !parsedResponse.browserurl) {
       const detail = String(parsedResponse.error || parsedResponse.status || "non-ok");
-      console.error("[paynow] addon initiate failed:", detail.replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, "[redacted-email]").slice(0, 300));
+      console.error("[paynow] addon initiate failed:", detail.replace(/[A-Z0-9._%+*-]+@[A-Z0-9.*-]+\.[A-Z*]{2,}(?:\.[A-Z*]{2,})?/gi, "[redacted-email]").slice(0, 300));
       return json({ ...base, ok: false, redirectUrl: null, error: "Payment could not be started. Please try again or contact support@cvgulfpro.com." }, 502);
     }
     if (!verifyPaynowFieldsHash(parsedResponse, integrationKey)) {

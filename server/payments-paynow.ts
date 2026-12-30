@@ -36,7 +36,7 @@ const PAYMENT_TTL_SECONDS = 60 * 60 * 24 * 30;
 const PAYNOW_START_FAILED = "Payment could not be started. Please try again or contact support@cvgulfpro.com.";
 
 export function redactEmails(value: string) {
-  return value.replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, "[redacted-email]");
+  return value.replace(/[A-Z0-9._%+*-]+@[A-Z0-9.*-]+\.[A-Z*]{2,}(?:\.[A-Z*]{2,})?/gi, "[redacted-email]");
 }
 
 function logPaynowInitiateFailure(detail: string) {
