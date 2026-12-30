@@ -169,7 +169,7 @@ describe("job adapters", () => {
           web: [
             {
               url: "https://www.linkedin.com/jobs/view/391122",
-              title: "Gulf School hiring English Teacher in Dubai",
+              title: "English Teacher at Gulf School — Dubai, United Arab Emirates | LinkedIn Jobs",
               description: "Dubai, United Arab Emirates",
             },
           ],

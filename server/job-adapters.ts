@@ -274,11 +274,22 @@ async function runFirecrawlQuery(key: string, query: string, limit: number, sign
   return rows as RawRow[];
 }
 
-function companyFromTitle(title: string) {
-  const hiring = title.match(/^(.+?)\s+hiring\s+(.+)$/i);
+function cleanBoardTitle(title: string) {
+  return title
+    .replace(/\s*[|\-–—]\s*(?:LinkedIn|Bayt\.com|Bayt|GulfTalent|Naukrigulf|Indeed\.com|Indeed|Glassdoor|Dubizzle).*$/i, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function companyFromTitle(rawTitle: string) {
+  const title = cleanBoardTitle(rawTitle);
+  const hiring = title.match(/^(.+?)\s+hiring\s+(.+?)(?:\s+in\s+.+)?$/i);
   if (hiring) return { company: hiring[1]!.trim(), title: hiring[2]!.trim() };
-  const atMatch = title.match(/^(.{3,}?)\s+at\s+([^|]+)$/i);
-  if (atMatch) return { company: atMatch[2]!.trim(), title: atMatch[1]!.trim() };
+  const atMatch = title.match(/^(.{3,}?)\s+at\s+(.+?)(?:\s+[—–-]\s+.+)?$/i);
+  if (atMatch && !/\b(based|looking)\b/i.test(atMatch[2]!)) {
+    const company = atMatch[2]!.replace(/\s+[—–-]\s+.*$/, "").trim();
+    return { company, title: atMatch[1]!.trim() };
+  }
   return { company: "", title };
 }
 
@@ -308,13 +319,14 @@ export const firecrawlAdapter: JobAdapter = {
       if (query.country !== "UAE" && !/^https?:\/\//i.test(url)) continue;
       seen.add(url);
       const split = companyFromTitle(title);
+      const snippet = item.description ?? "";
       const mapped = baseJob({
         title: split.title,
         company: split.company,
-        location: item.description ?? place,
+        location: `${split.title} ${snippet} ${place}`,
         applyUrl: url,
         source: boardNameFromUrl(url),
-        snippet: item.description ?? "",
+        snippet,
         countryHint: query.country,
       });
       if (mapped) jobs.push(mapped);
