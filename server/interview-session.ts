@@ -3,8 +3,9 @@ import { getFeatureFlags } from "./feature-flags.js";
 import { redisGetJson, redisSetJson } from "./ratelimit.js";
 import { checkResourceEntitlement, getOrCreateUserUsage, recordSuccessfulUsage, rollbackMockInterviewUsage } from "./usage.js";
 
-export const INTERVIEW_SESSION_TTL_MS = 15 * 60 * 1000;
+export const INTERVIEW_SESSION_TTL_MS = 45 * 60 * 1000;
 export const INTERVIEW_TURN_CAP = 40;
+export const INTERVIEW_FOLLOW_UP_CAP = 2;
 
 export type InterviewSessionState = "active" | "scoring" | "scored";
 
@@ -19,6 +20,8 @@ export interface InterviewSession {
   industry: string;
   role: string;
   level: string;
+  followUpCount: number;
+  language: "en" | "ar";
 }
 
 const memory = new Map<string, InterviewSession>();
@@ -67,7 +70,7 @@ export async function loadInterviewSession(id: string): Promise<InterviewSession
 }
 
 export function sessionElapsedSeconds(session: InterviewSession, now = Date.now()): number {
-  return Math.max(0, Math.min(400, Math.round((now - session.startedAt) / 1000)));
+  return Math.max(0, Math.min(45 * 60, Math.round((now - session.startedAt) / 1000)));
 }
 
 export function sessionExpired(session: InterviewSession, now = Date.now()): boolean {
@@ -81,6 +84,7 @@ export async function startInterviewSession(input: {
   industry: string;
   role: string;
   level: string;
+  language?: "en" | "ar";
 }): Promise<{ ok: true; session: InterviewSession } | { ok: false; status: number; code: string; message: string }> {
   return withUserLock(input.userId, async () => {
     const flags = getFeatureFlags();
@@ -120,6 +124,8 @@ export async function startInterviewSession(input: {
       industry: input.industry,
       role: input.role,
       level: input.level,
+      followUpCount: 0,
+      language: input.language === "ar" ? "ar" : "en",
     };
     await saveSession(session);
     return { ok: true, session };
@@ -138,7 +144,7 @@ export async function requireInterviewSession(input: {
     return { ok: false, status: 404, code: "interview_session_not_found", message: "This interview session was not found. Start a new mock interview." };
   }
   if (sessionExpired(session)) {
-    return { ok: false, status: 410, code: "interview_session_expired", message: "This interview session expired after 15 minutes. Start a new mock interview." };
+    return { ok: false, status: 410, code: "interview_session_expired", message: "This interview session expired after 45 minutes. Start a new mock interview." };
   }
   return { ok: true, session };
 }
@@ -148,6 +154,15 @@ export async function recordInterviewTurn(session: InterviewSession): Promise<{ 
     return { ok: false, status: 429, code: "interview_turn_cap", message: "This interview reached the 40-turn limit. Hang up to request your scorecard." };
   }
   session.turnCount += 1;
+  await saveSession(session);
+  return { ok: true, session };
+}
+
+export async function recordFollowUp(session: InterviewSession): Promise<{ ok: true; session: InterviewSession } | { ok: false; status: number; code: string; message: string }> {
+  if ((session.followUpCount ?? 0) >= INTERVIEW_FOLLOW_UP_CAP) {
+    return { ok: false, status: 429, code: "interview_followup_cap", message: "This interview already used its follow-up questions." };
+  }
+  session.followUpCount = (session.followUpCount ?? 0) + 1;
   await saveSession(session);
   return { ok: true, session };
 }
