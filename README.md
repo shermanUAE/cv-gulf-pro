@@ -24,7 +24,11 @@ Copy `.env.example` to `.env` for local development, and set the same variables 
 | `PAYNOW_INTEGRATION_KEY` | For live payments | Paynow integration key. Server-only. |
 | `PAYNOW_RETURN_URL` | For live payments | Browser return URL after Paynow. |
 | `PAYNOW_RESULT_URL` | For live payments | Server result callback. Verify the hash here. |
-| `FIRECRAWL_API_KEY` | For live job search | Blank shows a setup preview and returns no listings. |
+| `JOOBLE_API_KEY` | For live job search | Jooble REST API key. UAE keys are issued from `https://ae.jooble.org/api/about`. |
+| `RAPIDAPI_KEY` | For live job search | RapidAPI key for JSearch (`jsearch.p.rapidapi.com`). |
+| `JOBS_CACHE_TTL_SECONDS` | No | Redis/memory cache TTL for job search. Defaults to 10800 (3 hours). |
+| `JOBS_SOURCE_TIMEOUT_MS` | No | Per-source timeout. Defaults to 8000. |
+| `FIRECRAWL_API_KEY` | For networking events | Used by networking event search. Job search uses Jooble and JSearch. |
 | `WHATSAPP_ACCESS_TOKEN` | For WhatsApp alerts | Meta Cloud API token. |
 | `WHATSAPP_PHONE_NUMBER_ID` | For WhatsApp alerts | Meta sender phone number id. |
 | `WHATSAPP_TEMPLATE_NAME` | For WhatsApp alerts | Approved template name. |
@@ -33,7 +37,7 @@ Copy `.env.example` to `.env` for local development, and set the same variables 
 | `CRON_SECRET` | No | If set, `/api/cron/job-alerts` requires `Authorization: Bearer`. |
 | `AUTH_SECRET` | Recommended | Signs the HttpOnly session cookie. A preview secret is used when this is blank. |
 
-Building, preview, and the labelled demo unlock work without Paynow, Firecrawl, or WhatsApp credentials. Demo unlock is not a payment. The jobs panel does not invent listings when Firecrawl is unset.
+Building, preview, and the labelled demo unlock work without Paynow, job-search, or WhatsApp credentials. Demo unlock is not a payment. The jobs panel does not invent listings when no job API key is set.
 
 ## Developer handoff
 
@@ -50,11 +54,11 @@ When the merchant account is ready:
 
 `POST /api/checkout/create-session` currently returns `mode: "demo"` and `redirectUrl: null` until that work is done. `GET /api/checkout/verify` does not mark a session paid.
 
-### Firecrawl
+### Job search
 
-`POST /api/jobs/search` and `POST /api/jobs/match` call `https://api.firecrawl.dev/v2/search` only when `FIRECRAWL_API_KEY` is set. Results are read from `data.web`, or from `data` when that value is already an array. The query is limited to Bayt, GulfTalent, Naukrigulf, LinkedIn jobs, Indeed UAE, and Dubai Careers.
+`POST /api/jobs/search` and `POST /api/jobs/match` query Jooble (`JOOBLE_API_KEY`) and JSearch on RapidAPI (`RAPIDAPI_KEY`) in parallel. Missing keys skip that adapter. Adzuna is unused because its official country list has no Gulf coverage. Bayt, GulfTalent, NaukriGulf, Dubizzle, and Indeed AE are not scraped: each site's terms disallow automated collection.
 
-With no key, both routes return `firecrawlConfigured: false`, `mode: "setup"`, and `jobs: []`. The builder copy says this is a setup preview, not a live scrape. Do not add sample jobs in that branch.
+With no job API key, both routes return `jobsConfigured: false`, `mode: "setup"`, and `jobs: []`. Do not add sample jobs in that branch.
 
 ### Meta WhatsApp Business Cloud API
 
@@ -62,7 +66,7 @@ With no key, both routes return `firecrawlConfigured: false`, `mode: "setup"`, a
 2. Create a template with one body variable for the job lines, and wait until it is approved.
 3. Set `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, and `WHATSAPP_TEMPLATE_NAME`.
 4. Set `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` so `POST /api/alerts/whatsapp` can store numbers. Without Redis or Meta, the route returns `mode: "demo"` and sends nothing.
-5. `GET /api/cron/job-alerts` runs Mondays at 08:00 UTC. It sends only when storage, Firecrawl, and WhatsApp are all configured, and only for jobs Firecrawl returned. Optional `CRON_SECRET` must match `Authorization: Bearer`.
+5. `GET /api/cron/job-alerts` runs Mondays at 08:00 UTC. It sends only when storage, a job API, and WhatsApp are all configured, and only for jobs the aggregator returned. Optional `CRON_SECRET` must match `Authorization: Bearer`.
 6. The sender in `server/alerts.ts` posts a template message to `https://graph.facebook.com/v21.0/{WHATSAPP_PHONE_NUMBER_ID}/messages`. Adjust the template components if the approved template uses more than one variable.
 
 `GET /api/health` reports `aiConfigured`, `firecrawlConfigured`, `paynowConfigured`, `whatsappConfigured`, and `storageConfigured`. It never returns secret values.
@@ -83,7 +87,7 @@ With no key, both routes return `firecrawlConfigured: false`, `mode: "setup"`, a
 - `POST /api/cv/cover-letter` — draft a cover letter from a job description (free; no Paynow step)
 - `POST /api/checkout/create-session` — Paynow stub; demo mode until credentials and the TODOs in `server/paynow.ts` are done
 - `GET /api/checkout/verify` — does not unlock until a verified Paynow result exists
-- `POST /api/jobs/search` and `POST /api/jobs/match` — Firecrawl search, empty setup state without a key
+- `POST /api/jobs/search` and `POST /api/jobs/match` — multi-source job search, empty setup state without a job API key
 - `POST /api/alerts/whatsapp` and `DELETE /api/alerts/whatsapp` — Meta WhatsApp alerts, demo mode without keys
 - `GET /api/cron/job-alerts` — Monday alert cron
 

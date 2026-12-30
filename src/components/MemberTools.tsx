@@ -6,7 +6,7 @@ import { useLocale } from "../lib/i18n";
 import { memberToolsCopy } from "../lib/ui-copy";
 import { usePlatformStatus } from "../lib/platform-status";
 
-type Job = { title: string; url: string; source: string; snippet: string; score: number | null; why: string };
+type Job = { title: string; url: string; applyUrl?: string; source: string; sources?: string[]; snippet: string; score: number | null; why: string };
 type JobResponse = { mode: "setup" | "live"; jobs: Job[] };
 
 type AlertResponse = { mode?: string; saved?: boolean; record?: { phone?: string } };
@@ -237,9 +237,14 @@ export function MemberTools({ cv }: { cv: CV | null }) {
             {note && <p className="mt-3 text-sm text-navy-900/70">{note}</p>}
             <ul className="mt-3 space-y-2">
               {jobs?.jobs.map((job) => (
-                <li key={job.url} className="rounded-xl bg-sand-50 p-3 text-sm">
-                  <a href={job.url} target="_blank" rel="noopener noreferrer" className="font-semibold text-navy-900">{job.title}</a>
-                  <div className="text-xs text-navy-900/50">{job.source}{job.score != null ? " · " + job.score + "%" + copy.match : ""}</div>
+                <li key={job.applyUrl || job.url} className="rounded-xl bg-sand-50 p-3 text-sm">
+                  <a href={job.applyUrl || job.url} target="_blank" rel="noopener noreferrer" className="font-semibold text-navy-900">{job.title}</a>
+                  <div className="mt-1 flex flex-wrap gap-1.5 text-xs text-navy-900/50">
+                    {(job.sources?.length ? job.sources : [job.source]).map((badge) => (
+                      <span key={badge} className="rounded-full bg-navy-900 px-2 py-0.5 text-sand-50">{badge}</span>
+                    ))}
+                    {job.score != null ? <span>{job.score}%{copy.match}</span> : null}
+                  </div>
                   {job.why && <p className="mb-0">{job.why}</p>}
                 </li>
               ))}

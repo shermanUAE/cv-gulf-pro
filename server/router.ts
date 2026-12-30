@@ -236,7 +236,12 @@ export async function route(request: Request) {
   }
   if (pathname === "/api/jobs/match") {
     const { matchJobsRoute } = await import("./jobs.js");
-    return matchJobsRoute(request);
+    return withAiGuard(
+      request,
+      matchJobsRoute,
+      { requireAuth: false, requireTurnstile: true, checkAiBreaker: true, rateLimit: { purpose: "ai_minute", limit: 10, windowSeconds: 60, failClosed: true } },
+      pathname,
+    );
   }
   if (pathname === "/api/alerts/whatsapp") {
     const { whatsAppAlertRoute } = await import("./alerts.js");

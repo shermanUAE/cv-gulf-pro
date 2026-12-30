@@ -4,7 +4,7 @@ export function headerCopy(locale: Locale) {
   if (locale === "ar") {
     return {
       builder: "منشئ السيرة",
-      jobs: "وظائف الإمارات المباشرة",
+      jobs: "وظائف الخليج المباشرة",
       salary: "دليل الرواتب",
       interview: "مقابلة تجريبية",
       tools: "أدوات المسار المهني",
@@ -29,7 +29,7 @@ export function headerCopy(locale: Locale) {
   }
   return {
     builder: "CV Builder",
-    jobs: "Live UAE Jobs",
+    jobs: "Live Gulf Jobs",
     salary: "Salary Guide",
     interview: "Mock Interview",
     tools: "Career Tools",

@@ -197,7 +197,7 @@ export async function jobAlertsCronRoute(request: Request) {
   if (denied) return denied;
 
   const status = platformStatus();
-  if (!status.storageConfigured || !status.firecrawlConfigured || !status.whatsappConfigured) {
+  if (!status.storageConfigured || !status.jobsConfigured || !status.whatsappConfigured) {
     return json({ ...status, sent: 0, checked: 0, failed: 0, mode: "coming_soon" as const });
   }
   const index = await readIndex();
@@ -211,7 +211,7 @@ export async function jobAlertsCronRoute(request: Request) {
     const query = alert.roles.split(",")[0]?.trim() || alert.roles;
     let found;
     try {
-      found = await searchLiveJobs(query, alert.emirate, 3);
+      found = await searchLiveJobs(query, alert.emirate, 3, "", { country: "UAE" });
     } catch {
       failed += 1;
       alert.lastError = "job_search_failed";
@@ -219,7 +219,7 @@ export async function jobAlertsCronRoute(request: Request) {
       continue;
     }
     if (found.mode !== "live" || found.jobs.length === 0) continue;
-    const lines = found.jobs.map((job) => `${job.title} — ${job.url}`).join("\n");
+    const lines = found.jobs.map((job) => `${job.title} — ${job.applyUrl || job.url}`).join("\n");
     const ok = await sendTemplateWithRetry(alert.phone, alert.roles, lines);
     if (ok) {
       sent += 1;
