@@ -10,6 +10,7 @@ import { recordCreditPackSale } from "./ai-metering.js";
 import { computePaynowHash, parseWebhookFields } from "./payments-paynow.js";
 import { isPaidStatus, isPaynowPollUrl, normalizeAmount, pollPaynowStatus, verifyPaynowFieldsHash } from "./paynow-verify.js";
 import { isProductionRuntime } from "./secret.js";
+import { platformStatus } from "./status.js";
 import { requireCronAuth } from "./cron-auth.js";
 import {
   checkAndSetPersistentSignals,
@@ -737,20 +738,66 @@ async function saveAddonOrder(order: PendingAddonOrder): Promise<void> {
   await saveLatestAddonReference(order.userId, order.reference);
 }
 
-async function fulfillAddonOrder(order: PendingAddonOrder): Promise<PendingAddonOrder> {
-  const current = (await loadAddonOrder(order.reference)) ?? order;
-  if (current.status === "paid") return current;
-  current.status = "paid";
-  await saveAddonOrder(current);
-  const config = await getPlanConfig();
-  if (current.addonType === "extra_mock_interview") {
-    await unlockExtraMockInterview(current.userId, current.email);
-  } else if (current.addonType === "credit_pack_25") {
-    await grantCreditsToUser(current.userId, config.creditPack25Credits, current.email);
-    recordCreditPackSale(current.amountUsd ? Number((current.amountUsd * config.aedPerUsd).toFixed(2)) : current.amountAed);
+const addonMemoryLocks = new Map<string, Promise<void>>();
+
+function addonLockKey(reference: string) {
+  return `cvgulf:addon:lock:${reference}`;
+}
+
+async function withAddonLock<T>(reference: string, work: () => Promise<T>): Promise<T> {
+  const previous = addonMemoryLocks.get(reference) ?? Promise.resolve();
+  let release: () => void = () => undefined;
+  const current = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const chained = previous.then(() => current);
+  addonMemoryLocks.set(reference, chained);
+  await previous;
+  const token = randomBytes(8).toString("hex");
+  let redisLocked = false;
+  if (platformStatus().storageConfigured) {
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      const locked = await addonRedis(["SET", addonLockKey(reference), token, "NX", "EX", 8]);
+      if (locked === "OK") {
+        redisLocked = true;
+        break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    if (!redisLocked) {
+      release();
+      if (addonMemoryLocks.get(reference) === chained) addonMemoryLocks.delete(reference);
+      throw new Error("payment_lock_unavailable");
+    }
   }
-  logUsageEvent({ userId: current.userId, resource: current.addonType, action: `webhook_paid:${current.reference}` });
-  return current;
+  try {
+    return await work();
+  } finally {
+    if (redisLocked) {
+      const held = await addonRedis(["GET", addonLockKey(reference)]);
+      if (held === token) await addonRedis(["DEL", addonLockKey(reference)]);
+    }
+    release();
+    if (addonMemoryLocks.get(reference) === chained) addonMemoryLocks.delete(reference);
+  }
+}
+
+async function fulfillAddonOrder(order: PendingAddonOrder): Promise<PendingAddonOrder> {
+  return withAddonLock(order.reference, async () => {
+    const current = (await loadAddonOrder(order.reference)) ?? order;
+    if (current.status === "paid") return current;
+    current.status = "paid";
+    await saveAddonOrder(current);
+    const config = await getPlanConfig();
+    if (current.addonType === "extra_mock_interview") {
+      await unlockExtraMockInterview(current.userId, current.email);
+    } else if (current.addonType === "credit_pack_25") {
+      await grantCreditsToUser(current.userId, config.creditPack25Credits, current.email);
+      recordCreditPackSale(current.amountUsd ? Number((current.amountUsd * config.aedPerUsd).toFixed(2)) : current.amountAed);
+    }
+    logUsageEvent({ userId: current.userId, resource: current.addonType, action: `webhook_paid:${current.reference}` });
+    return current;
+  });
 }
 
 async function settleAddonFromPoll(order: PendingAddonOrder): Promise<PendingAddonOrder> {
@@ -761,7 +808,11 @@ async function settleAddonFromPoll(order: PendingAddonOrder): Promise<PendingAdd
   if (!polled || !isPaidStatus(polled.status)) return order;
   if (polled.reference && polled.reference !== order.reference) return order;
   if (!polled.amount || normalizeAmount(polled.amount) !== normalizeAmount(order.amount)) return order;
-  return fulfillAddonOrder(order);
+  try {
+    return await fulfillAddonOrder(order);
+  } catch {
+    return order;
+  }
 }
 
 export async function addonWebhookRoute(request: Request): Promise<Response> {
@@ -811,7 +862,12 @@ export async function addonWebhookRoute(request: Request): Promise<Response> {
     if (!polled || !isPaidStatus(polled.status) || (polled.reference && polled.reference !== order.reference) || !polled.amount || normalizeAmount(polled.amount) !== normalizeAmount(order.amount)) {
       return json({ error: "PayNow poll verification failed.", code: "poll_unverified" }, 409);
     }
-    const paid = await fulfillAddonOrder(order);
+    let paid: PendingAddonOrder;
+    try {
+      paid = await fulfillAddonOrder(order);
+    } catch {
+      return json({ error: "Payment could not be recorded atomically.", code: "payment_lock_unavailable" }, 503);
+    }
     const eventId = parsed.data.eventId || `${parsed.data.reference}:${parsed.data.status}`;
     await claimWebhookIdempotency(eventId);
     return json({ ok: true, unlocked: paid.addonType });
@@ -947,5 +1003,6 @@ export function resetUsageStoreForTests() {
   usageEvents.length = 0;
   mockRecordings.clear();
   addonOrders.clear();
+  addonMemoryLocks.clear();
   visitorDrafts.clear();
 }
