@@ -4,10 +4,12 @@ import { Parallax } from "./Parallax";
 import { SiteFooter, SiteHeader } from "./SiteHeader";
 import { useLocale } from "../lib/i18n";
 import { landingCopy } from "../lib/page-copy";
+import { usePlatformStatus } from "../lib/platform-status";
 
 export function Landing() {
   const { locale } = useLocale();
-  const copy = landingCopy(locale);
+  const { whatsappConfigured } = usePlatformStatus();
+  const copy = landingCopy(locale, whatsappConfigured);
   const showcases = [
     { id: "classic", name: locale === "ar" ? "كلاسيكي" : "Classic", image: "/images/template-classic.png", body: copy.classicBody },
     { id: "modern", name: locale === "ar" ? "عصري" : "Modern", image: "/images/template-modern.png", body: copy.modernBody },
@@ -104,7 +106,7 @@ export function Landing() {
 
       <section className="relative isolate overflow-hidden bg-navy-950 py-24 text-sand-50">
         <Parallax speed={0.35} className="pointer-events-none absolute inset-x-0 -top-20 h-[140%]">
-          <img src="/images/dubai-difc-parallax.jpg" alt="" className="h-full w-full object-cover opacity-40" />
+          <img src="/images/dubai-difc-parallax.webp" alt="" width={960} height={540} loading="lazy" decoding="async" className="h-full w-full object-cover opacity-40" />
         </Parallax>
         <div className="absolute inset-0 bg-gradient-to-r from-black/80 via-navy-950/75 to-black/70" />
         <div className="relative mx-auto grid max-w-7xl items-center gap-12 px-6 lg:grid-cols-2">
@@ -148,7 +150,7 @@ function FeatureCard({ title, body }: { title: string; body: string }) {
 function TemplateCard({ id, name, image, body }: { id: string; name: string; image: string; body: string }) {
   return (
     <Link to={`/builder?template=${id}`} className="group flex h-full flex-col rounded-2xl bg-white p-4 text-navy-900 no-underline shadow-sm ring-1 ring-black/5">
-      <img src={image} alt={`${name} CV preview`} className="aspect-[3/4] w-full rounded-xl object-cover object-top ring-1 ring-black/5" />
+      <img src={image} alt={`${name} CV preview`} width={720} height={960} loading="lazy" decoding="async" className="aspect-[3/4] w-full rounded-xl object-cover object-top ring-1 ring-black/5" />
       <h3 className="font-display mt-4 text-2xl">{name}</h3>
       <p className="mt-2 flex-1 text-sm leading-relaxed text-navy-900/65">{body}</p>
     </Link>

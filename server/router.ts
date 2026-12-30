@@ -242,6 +242,10 @@ export async function route(request: Request) {
     const { whatsAppAlertRoute } = await import("./alerts.js");
     return whatsAppAlertRoute(request);
   }
+  if (pathname === "/api/alerts/whatsapp-webhook") {
+    const { whatsAppWebhookRoute } = await import("./alerts.js");
+    return whatsAppWebhookRoute(request);
+  }
   if (pathname === "/api/cron/job-alerts") {
     const { jobAlertsCronRoute } = await import("./alerts.js");
     return jobAlertsCronRoute(request);

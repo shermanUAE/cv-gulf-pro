@@ -3,20 +3,25 @@ import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { SiteFooter, SiteHeader } from "./SiteHeader";
 import { Button } from "./ui/button";
-import { postAi } from "../lib/ai-client";
+import { ClientError, postAi } from "../lib/ai-client";
 import { publicError } from "../lib/public-error";
 import { loadDraftState } from "../lib/drafts";
 import { deliverFile } from "../lib/export/download";
-
-const tones = [
-  { id: "formal", label: "Formal", blurb: "Traditional Gulf corporate register" },
-  { id: "confident", label: "Confident", blurb: "Results-driven, achievement-first" },
-  { id: "warm", label: "Warm", blurb: "Personable yet professional" },
-  { id: "concise", label: "Concise", blurb: "Short and to the point" },
-] as const;
+import { useLocale } from "../lib/i18n";
+import { coverCopy } from "../lib/ui-copy";
+import { useAuth } from "../lib/session";
 const inputCls = "w-full px-3 py-2 bg-sand-50 border border-navy-900/10 rounded-lg text-sm focus:ring-2 focus:ring-gold-600 focus:border-transparent outline-none";
 
 export function CoverLetter() {
+  const { locale } = useLocale();
+  const copy = coverCopy(locale);
+  const auth = useAuth();
+  const tones = [
+    { id: "formal", label: copy.formal, blurb: copy.formalBlurb },
+    { id: "confident", label: copy.confident, blurb: copy.confidentBlurb },
+    { id: "warm", label: copy.warm, blurb: copy.warmBlurb },
+    { id: "concise", label: copy.concise, blurb: copy.conciseBlurb },
+  ] as const;
   const cv = useMemo(() => {
     const state = loadDraftState();
     return state.drafts.find((draft) => draft.id === state.activeId)?.cv ?? null;
@@ -31,6 +36,7 @@ export function CoverLetter() {
   const [letter, setLetter] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [needsSignIn, setNeedsSignIn] = useState(false);
 
   const live = letter.trim()
     ? letter
@@ -56,6 +62,13 @@ export function CoverLetter() {
   async function generate() {
     setLoading(true);
     setError(null);
+    setNeedsSignIn(false);
+    if (!auth.user) {
+      setNeedsSignIn(true);
+      setError(copy.signIn);
+      setLoading(false);
+      return;
+    }
     try {
       const body: Record<string, unknown> = {
         language,
@@ -77,7 +90,12 @@ export function CoverLetter() {
       const result = await postAi<{ letter: string }>("/api/cv/cover-letter", body);
       setLetter(result.letter);
     } catch (caught) {
-      setError(publicError(caught));
+      if (caught instanceof ClientError && caught.code === "unauthorized") {
+        setNeedsSignIn(true);
+        setError(copy.signIn);
+      } else {
+        setError(publicError(caught));
+      }
     } finally {
       setLoading(false);
     }
@@ -90,49 +108,49 @@ export function CoverLetter() {
       ? await import("../lib/export/letter-pdf").then(({ generateLetterPdf }) => generateLetterPdf(text, language, name))
       : await import("../lib/export/letter-docx").then(({ generateLetterDocx }) => generateLetterDocx(text, language, name));
     await deliverFile(blob, `${name}-cover-letter.${kind === "pdf" ? "pdf" : "docx"}`);
-    toast.success("Your file is downloading.");
+    toast.success(copy.downloadStarted);
   }
 
   return (
     <div className="min-h-screen bg-sand-50 text-navy-900">
       <SiteHeader>
-        <span className="text-xs text-muted-foreground">Cover letter · free</span>
+        <span className="text-xs text-muted-foreground">{copy.eyebrow}</span>
         <div className="flex gap-2">
-          <Button size="sm" variant="outline" disabled={!live.trim()} onClick={() => void navigator.clipboard.writeText(letter.trim() || live)}>Copy text</Button>
-          <Button size="sm" disabled={!live.trim()} onClick={() => void download("pdf")}>Download PDF</Button>
-          <Button size="sm" variant="outline" disabled={!live.trim()} onClick={() => void download("docx")}>Download Word</Button>
+          <Button size="sm" variant="outline" disabled={!live.trim()} onClick={() => void navigator.clipboard.writeText(letter.trim() || live)}>{copy.copy}</Button>
+          <Button size="sm" disabled={!live.trim()} onClick={() => void download("pdf")}>{copy.pdf}</Button>
+          <Button size="sm" variant="outline" disabled={!live.trim()} onClick={() => void download("docx")}>{copy.word}</Button>
         </div>
       </SiteHeader>
       <header className="relative isolate overflow-hidden bg-navy-950 text-sand-50">
         <img src="/images/dubai-difc-parallax.jpg" alt="" className="absolute inset-0 h-full w-full object-cover opacity-40" />
         <div className="absolute inset-0 bg-gradient-to-b from-black/75 to-navy-950/80" />
         <div className="relative mx-auto max-w-[1400px] px-6 py-12">
-          <p className="text-[11px] font-semibold text-gold-500 uppercase">Free cover letter</p>
-          <h1 className="font-display mt-2 text-4xl font-medium md:text-5xl">Write a UAE-ready cover letter in seconds.</h1>
-          <p className="mt-3 max-w-2xl text-sand-50/75">We use the CV you built. The page on the right updates as you type. Generate a tailored letter, then edit, copy, or download it free.</p>
+          <p className="text-[11px] font-semibold text-gold-500 uppercase">{copy.eyebrow}</p>
+          <h1 className="font-display mt-2 text-4xl font-medium md:text-5xl">{copy.title}</h1>
+          <p className="mt-3 max-w-2xl text-sand-50/75">{copy.lede}</p>
         </div>
       </header>
       <div className="mx-auto grid max-w-[1400px] items-start gap-8 px-6 py-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
         <div className="space-y-6">
           <section className="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-black/5">
-            <h2 className="font-display text-lg font-medium">Your CV</h2>
-            <p className="mt-1 text-xs text-navy-900/60">{cv?.fullName ? `Using: ${cv.fullName} — ${cv.headline}` : "No saved CV found. Build one first."}</p>
-            <Link to="/builder" className="text-xs font-semibold text-gold-700">{cv?.fullName ? "Edit CV" : "Build CV"}</Link>
+            <h2 className="font-display text-lg font-medium">{copy.yourCv}</h2>
+            <p className="mt-1 text-xs text-navy-900/60">{cv?.fullName ? `${copy.using} ${cv.fullName} — ${cv.headline}` : copy.noCv}</p>
+            <Link to="/builder" className="text-xs font-semibold text-gold-700">{cv?.fullName ? copy.editCv : copy.buildCv}</Link>
           </section>
           <section className="space-y-4 rounded-2xl bg-white p-6 shadow-sm ring-1 ring-black/5">
-            <h2 className="font-display text-lg font-medium">Target role</h2>
-            <label className="block space-y-1.5"><span className="text-[10px] font-bold tracking-wider text-navy-900/60 uppercase">Job title</span><input value={jobTitle} onChange={(e) => setJobTitle(e.target.value)} className={inputCls} placeholder="Senior Operations Manager" /></label>
-            <label className="block space-y-1.5"><span className="text-[10px] font-bold tracking-wider text-navy-900/60 uppercase">Company</span><input value={company} onChange={(e) => setCompany(e.target.value)} className={inputCls} placeholder="Emirates Group" /></label>
-            <label className="block space-y-1.5"><span className="text-[10px] font-bold tracking-wider text-navy-900/60 uppercase">Hiring manager</span><input value={hiringManager} onChange={(e) => setHiringManager(e.target.value)} className={inputCls} /></label>
-            <label className="block space-y-1.5"><span className="text-[10px] font-bold tracking-wider text-navy-900/60 uppercase">Job description</span><textarea rows={5} value={jobDescription} onChange={(e) => setJobDescription(e.target.value)} className={inputCls + " resize-none"} placeholder="Paste the posting or key requirements." /></label>
-            <label className="block space-y-1.5"><span className="text-[10px] font-bold tracking-wider text-navy-900/60 uppercase">Or upload a file</span><input type="file" accept=".txt,.pdf,.docx,text/plain,application/pdf" className={inputCls} onChange={(e) => setFile(e.target.files?.[0] ?? null)} /></label>
+            <h2 className="font-display text-lg font-medium">{copy.target}</h2>
+            <label className="block space-y-1.5"><span className="text-[10px] font-bold tracking-wider text-navy-900/70 uppercase">{copy.jobTitle}</span><input value={jobTitle} onChange={(e) => setJobTitle(e.target.value)} className={inputCls} placeholder="Senior Operations Manager" /></label>
+            <label className="block space-y-1.5"><span className="text-[10px] font-bold tracking-wider text-navy-900/70 uppercase">{copy.company}</span><input value={company} onChange={(e) => setCompany(e.target.value)} className={inputCls} placeholder="Emirates Group" /></label>
+            <label className="block space-y-1.5"><span className="text-[10px] font-bold tracking-wider text-navy-900/70 uppercase">{copy.manager}</span><input value={hiringManager} onChange={(e) => setHiringManager(e.target.value)} className={inputCls} /></label>
+            <label className="block space-y-1.5"><span className="text-[10px] font-bold tracking-wider text-navy-900/70 uppercase">{copy.description}</span><textarea rows={5} value={jobDescription} onChange={(e) => setJobDescription(e.target.value)} className={inputCls + " resize-none"} placeholder="Paste the posting or key requirements." /></label>
+            <label className="block space-y-1.5"><span className="text-[10px] font-bold tracking-wider text-navy-900/70 uppercase">{copy.upload}</span><input type="file" accept=".txt,.pdf,.docx,text/plain,application/pdf" className={inputCls} onChange={(e) => setFile(e.target.files?.[0] ?? null)} /></label>
             <div className="flex gap-2">
               <Button size="sm" variant={language === "en" ? "secondary" : "ghost"} onClick={() => setLanguage("en")}>English</Button>
               <Button size="sm" variant={language === "ar" ? "secondary" : "ghost"} onClick={() => setLanguage("ar")}>العربية</Button>
             </div>
           </section>
           <section className="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-black/5">
-            <h2 className="font-display text-lg font-medium">Tone</h2>
+            <h2 className="font-display text-lg font-medium">{copy.tone}</h2>
             <div className="mt-4 grid gap-2 sm:grid-cols-2">
               {tones.map((item) => (
                 <button key={item.id} type="button" onClick={() => setTone(item.id)} className={`rounded-lg border p-3 text-start ${tone === item.id ? "border-gold-600 bg-gold-600/5 ring-1 ring-gold-600/40" : "border-navy-900/10"}`}>
@@ -143,19 +161,24 @@ export function CoverLetter() {
             </div>
           </section>
           <Button className="h-auto w-full rounded-xl bg-navy-900 py-3.5 text-sm font-semibold text-sand-50" disabled={loading || !jobTitle.trim() || !company.trim() || (!jobDescription.trim() && !file)} onClick={() => void generate()}>
-            {loading ? "Writing your letter…" : letter ? "Regenerate with these settings" : "Generate cover letter"}
+            {loading ? copy.writing : letter ? copy.regenerate : copy.generate}
           </Button>
-          {error && <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</div>}
+          {error && (
+            <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+              {error}
+              {needsSignIn && <> <Link to="/login?next=/cover-letter" className="font-semibold underline">{copy.signInLink}</Link></>}
+            </div>
+          )}
         </div>
         <div className="lg:sticky lg:top-24">
           <article dir={language === "ar" ? "rtl" : "ltr"} lang={language} className="document-preview min-h-[600px] bg-white p-6 font-serif text-[13px] leading-relaxed shadow-2xl ring-1 ring-border sm:p-14">
             {letter ? (
-              <textarea aria-label="Cover letter" className="min-h-[560px] w-full resize-none border-0 bg-transparent font-serif leading-relaxed whitespace-pre-wrap outline-none" value={letter} onChange={(event) => setLetter(event.target.value)} />
+              <textarea aria-label={copy.letter} className="min-h-[560px] w-full resize-none border-0 bg-transparent font-serif leading-relaxed whitespace-pre-wrap outline-none" value={letter} onChange={(event) => setLetter(event.target.value)} />
             ) : (
               <div className="whitespace-pre-wrap">{live}</div>
             )}
           </article>
-          <p className="mt-4 text-[11px] font-semibold text-navy-900/50 uppercase">The letter updates as you type</p>
+          <p className="mt-4 text-[11px] font-semibold text-navy-900/70 uppercase">{copy.live}</p>
         </div>
       </div>
       <SiteFooter />

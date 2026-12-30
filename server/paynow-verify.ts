@@ -27,7 +27,20 @@ export function verifyPaynowFieldsHash(fields: Record<string, string>, integrati
   return safeEqualHash(fields.hash, computePaynowHash(fields, integrationKey));
 }
 
+export function isPaynowPollUrl(value: string | undefined): boolean {
+  if (!value?.trim()) return false;
+  try {
+    const url = new URL(value.trim());
+    if (url.protocol !== "https:") return false;
+    const host = url.hostname.toLowerCase();
+    return host === "paynow.co.zw" || host.endsWith(".paynow.co.zw");
+  } catch {
+    return false;
+  }
+}
+
 export async function pollPaynowStatus(pollUrl: string, integrationKey: string): Promise<Record<string, string> | null> {
+  if (!isPaynowPollUrl(pollUrl)) return null;
   try {
     const response = await fetch(pollUrl, { method: "POST", signal: AbortSignal.timeout(10_000) });
     const text = await response.text();

@@ -1,13 +1,8 @@
 @import "@fontsource/inter/latin-400.css";
-@import "@fontsource/inter/latin-500.css";
 @import "@fontsource/inter/latin-600.css";
-@import "@fontsource/inter/latin-700.css";
 @import "@fontsource/newsreader/latin-500.css";
-@import "@fontsource/newsreader/latin-600.css";
-@import "@fontsource/ibm-plex-sans-arabic/400.css";
-@import "@fontsource/ibm-plex-sans-arabic/500.css";
-@import "@fontsource/ibm-plex-sans-arabic/600.css";
-@import "@fontsource/ibm-plex-sans-arabic/700.css";
+@import "@fontsource/ibm-plex-sans-arabic/arabic-400.css";
+@import "@fontsource/ibm-plex-sans-arabic/arabic-600.css";
 @import "tailwindcss";
 
 @theme inline {
@@ -18,7 +13,7 @@
   --color-sand-200: #e8e2d4;
   --color-gold-500: #d4b48a;
   --color-gold-600: #c5a47e;
-  --color-gold-700: #a68a68;
+  --color-gold-700: #6f5738;
   --color-navy-900: #0f172a;
   --color-navy-950: #020617;
   --color-hero-background: #000000;
@@ -45,7 +40,7 @@
 
 :root {
   --cv-ink: #0f172a;
-  --cv-accent: #a68a68;
+  --cv-accent: #6f5738;
   --cv-paper: #ffffff;
   --cv-muted: #64748b;
   --cv-soft: #f5f2eb;

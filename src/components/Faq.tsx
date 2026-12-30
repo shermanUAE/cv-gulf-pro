@@ -3,10 +3,12 @@ import { SiteFooter, SiteHeader } from "./SiteHeader";
 import { Button } from "./ui/button";
 import { useLocale } from "../lib/i18n";
 import { faqCopy } from "../lib/page-copy";
+import { usePlatformStatus } from "../lib/platform-status";
 
 export function Faq() {
   const { locale } = useLocale();
-  const copy = faqCopy(locale);
+  const { whatsappConfigured } = usePlatformStatus();
+  const copy = faqCopy(locale, whatsappConfigured);
   const [open, setOpen] = useState<number | null>(0);
   const [query, setQuery] = useState("");
   const shown = copy.items.filter((item) => `${item.q} ${item.a}`.toLowerCase().includes(query.trim().toLowerCase()));
@@ -18,7 +20,7 @@ export function Faq() {
           <div className="mb-6 inline-flex rounded-full bg-gold-600/10 px-3 py-1 text-[13px] font-medium text-gold-700">{copy.eyebrow}</div>
           <h1 className="mb-4 font-display text-5xl leading-tight font-medium">{copy.title}</h1>
           <p className="text-navy-900/60">{copy.lede}</p>
-          <input className="control mt-6" placeholder={copy.search} value={query} onChange={(event) => setQuery(event.target.value)} />
+          <input className="control mt-6" aria-label={copy.search} placeholder={copy.search} value={query} onChange={(event) => setQuery(event.target.value)} />
         </div>
         <div className="space-y-3">
           {shown.map((item) => {

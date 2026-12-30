@@ -2,7 +2,7 @@ import { ClientError } from "./ai-client";
 
 const messages: Record<string, string> = {
   missing_key: "The writing assistant is not available right now. Please try again later.",
-  unauthorized: "The writing assistant is not available right now. Please try again later.",
+  unauthorized: "Sign in free to generate your cover letter.",
   rate_limit: "The assistant is busy. Please wait a moment and try again.",
   invalid: "Please check the fields and try again.",
   upstream: "The assistant could not complete this request. Please try again.",

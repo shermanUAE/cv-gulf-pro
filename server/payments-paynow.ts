@@ -5,11 +5,13 @@ import { getPlanConfig } from "./plan-config.js";
 import {
   computePaynowHash,
   isPaidStatus,
+  isPaynowPollUrl,
   normalizeAmount,
   pollPaynowStatus,
   safeEqualHash,
   verifyPaynowFieldsHash,
 } from "./paynow-verify.js";
+import { isProductionRuntime } from "./secret.js";
 import { platformStatus } from "./status.js";
 
 export { computePaynowHash };
@@ -27,6 +29,10 @@ export type PendingPayment = {
 };
 
 const pendingPayments = new Map<string, PendingPayment>();
+const latestByUser = new Map<string, string>();
+const memoryLocks = new Map<string, Promise<void>>();
+
+const PAYMENT_TTL_SECONDS = 60 * 60 * 24 * 30;
 
 async function redisCommand(command: (string | number)[]) {
   const url = process.env.UPSTASH_REDIS_REST_URL?.replace(/\/$/, "");
@@ -47,31 +53,134 @@ async function redisCommand(command: (string | number)[]) {
   }
 }
 
+function paymentKey(reference: string) {
+  return `cvgulf:paynow:${reference}`;
+}
+
+function latestKey(userId: string) {
+  return `cvgulf:paynow:latest:${userId}`;
+}
+
+function lockKey(reference: string) {
+  return `cvgulf:paynow:lock:${reference}`;
+}
+
+async function withPaymentLock<T>(reference: string, work: () => Promise<T>): Promise<T> {
+  const previous = memoryLocks.get(reference) ?? Promise.resolve();
+  let release: () => void = () => undefined;
+  const current = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const chained = previous.then(() => current);
+  memoryLocks.set(reference, chained);
+  await previous;
+  const token = randomBytes(8).toString("hex");
+  let redisLocked = false;
+  if (platformStatus().storageConfigured) {
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      const locked = await redisCommand(["SET", lockKey(reference), token, "NX", "EX", 8]);
+      if (locked === "OK") {
+        redisLocked = true;
+        break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    if (!redisLocked) {
+      release();
+      if (memoryLocks.get(reference) === chained) memoryLocks.delete(reference);
+      throw new Error("payment_lock_unavailable");
+    }
+  }
+  try {
+    return await work();
+  } finally {
+    if (redisLocked) {
+      const held = await redisCommand(["GET", lockKey(reference)]);
+      if (held === token) await redisCommand(["DEL", lockKey(reference)]);
+    }
+    release();
+    if (memoryLocks.get(reference) === chained) memoryLocks.delete(reference);
+  }
+}
+
 async function savePayment(record: PendingPayment) {
   pendingPayments.set(record.reference, record);
+  latestByUser.set(record.userId, record.reference);
   if (platformStatus().storageConfigured) {
-    await redisCommand(["SET", `cvgulf:paynow:${record.reference}`, JSON.stringify(record), "EX", 60 * 60 * 24 * 30]);
+    await redisCommand(["SET", paymentKey(record.reference), JSON.stringify(record), "EX", PAYMENT_TTL_SECONDS]);
+    await redisCommand(["SET", latestKey(record.userId), record.reference, "EX", PAYMENT_TTL_SECONDS]);
+  }
+}
+
+function parsePayment(raw: unknown): PendingPayment | null {
+  if (typeof raw !== "string" || !raw) return null;
+  try {
+    return JSON.parse(raw) as PendingPayment;
+  } catch {
+    return null;
   }
 }
 
 export async function loadPayment(reference: string): Promise<PendingPayment | null> {
+  if (isProductionRuntime()) {
+    if (!platformStatus().storageConfigured) return null;
+    const record = parsePayment(await redisCommand(["GET", paymentKey(reference)]));
+    if (record) pendingPayments.set(record.reference, record);
+    return record;
+  }
   const local = pendingPayments.get(reference);
   if (local) return local;
   if (platformStatus().storageConfigured) {
-    const raw = await redisCommand(["GET", `cvgulf:paynow:${reference}`]);
-    if (typeof raw === "string" && raw) {
-      try {
-        return JSON.parse(raw) as PendingPayment;
-      } catch {
-        return null;
-      }
-    }
+    const record = parsePayment(await redisCommand(["GET", paymentKey(reference)]));
+    if (record) pendingPayments.set(record.reference, record);
+    return record;
   }
   return null;
 }
 
+export async function latestPaymentForUser(userId: string): Promise<PendingPayment | null> {
+  if (isProductionRuntime() || platformStatus().storageConfigured) {
+    if (isProductionRuntime() && !platformStatus().storageConfigured) return null;
+    const reference = await redisCommand(["GET", latestKey(userId)]);
+    if (typeof reference === "string" && reference) return loadPayment(reference);
+    if (isProductionRuntime()) return null;
+  }
+  const matches = Array.from(pendingPayments.values()).filter((record) => record.userId === userId);
+  matches.sort((a, b) => b.createdAt - a.createdAt);
+  return matches[0] ?? null;
+}
+
 export function resetPaynowStoreForTests() {
   pendingPayments.clear();
+  latestByUser.clear();
+  memoryLocks.clear();
+}
+
+async function applyPaidMembership(record: PendingPayment): Promise<PendingPayment> {
+  return withPaymentLock(record.reference, async () => {
+    const current = (await loadPayment(record.reference)) ?? record;
+    if (current.status === "paid") return current;
+    current.status = "paid";
+    current.paidAt = Date.now();
+    await savePayment(current);
+    await markAccountUnlockedById(current.userId, current.reference);
+    return current;
+  });
+}
+
+async function settlePendingFromPoll(record: PendingPayment): Promise<PendingPayment> {
+  if (record.status !== "pending" || !record.pollUrl) return record;
+  const integrationKey = process.env.PAYNOW_INTEGRATION_KEY?.trim();
+  if (!integrationKey || !isPaynowPollUrl(record.pollUrl)) return record;
+  const polled = await pollPaynowStatus(record.pollUrl, integrationKey);
+  if (!polled || !isPaidStatus(polled.status)) return record;
+  if (polled.reference && polled.reference !== record.reference) return record;
+  if (!polled.amount || normalizeAmount(polled.amount) !== normalizeAmount(record.amount)) return record;
+  try {
+    return await applyPaidMembership(record);
+  } catch {
+    return record;
+  }
 }
 
 /**
@@ -156,6 +265,9 @@ export async function paynowInitiateRoute(request: Request): Promise<Response> {
     if (!verifyPaynowFieldsHash(parsed, integrationKey)) {
       return json({ configured: true, code: "invalid_initiation_hash", error: "PayNow initiation could not be verified." }, 502);
     }
+    if (parsed.pollurl && !isPaynowPollUrl(parsed.pollurl)) {
+      return json({ configured: true, code: "invalid_poll_url", error: "PayNow initiation could not be verified." }, 502);
+    }
     const record = await loadPayment(reference);
     if (record && parsed.pollurl) {
       record.pollUrl = parsed.pollurl;
@@ -183,7 +295,7 @@ export async function paynowInitiateRoute(request: Request): Promise<Response> {
   }
 }
 
-async function parseWebhookFields(request: Request): Promise<{ rawText: string; fields: Record<string, string> } | Response> {
+export async function parseWebhookFields(request: Request): Promise<{ rawText: string; fields: Record<string, string> } | Response> {
   const rawText = await request.text();
   const contentType = request.headers.get("content-type") ?? "";
   if (contentType.includes("application/json")) {
@@ -232,13 +344,16 @@ export async function paynowWebhookRoute(request: Request): Promise<Response> {
   const reference = (fields.reference ?? "").trim();
   const status = (fields.status ?? "").trim().toLowerCase();
   if (!reference) return json({ error: "Missing payment reference.", code: "invalid" }, 400);
+  if (!fields.amount?.trim()) {
+    return json({ error: "Payment amount is required.", code: "amount_missing", unlocked: false }, 400);
+  }
 
   const record = await loadPayment(reference);
   if (!record) {
     return json({ error: "Unknown payment reference.", code: "unknown_reference", unlocked: false }, 404);
   }
 
-  if (fields.amount && normalizeAmount(fields.amount) !== normalizeAmount(record.amount)) {
+  if (normalizeAmount(fields.amount) !== normalizeAmount(record.amount)) {
     return json({ error: "Payment amount does not match the stored order.", code: "amount_mismatch", unlocked: false }, 409);
   }
   if (fields.currency && fields.currency.toUpperCase() !== record.currency) {
@@ -250,31 +365,30 @@ export async function paynowWebhookRoute(request: Request): Promise<Response> {
   }
 
   if (isPaidStatus(status)) {
-    if (!integrationKey || !record.pollUrl) {
+    if (!integrationKey || !record.pollUrl || !isPaynowPollUrl(record.pollUrl)) {
       return json({ error: "Payment could not be verified with PayNow.", code: "poll_unverified", unlocked: false }, 409);
     }
     const polled = await pollPaynowStatus(record.pollUrl, integrationKey);
-    if (!polled || !isPaidStatus(polled.status) || (polled.reference && polled.reference !== record.reference) || (polled.amount && normalizeAmount(polled.amount) !== normalizeAmount(record.amount))) {
+    if (!polled || !isPaidStatus(polled.status) || (polled.reference && polled.reference !== record.reference) || !polled.amount || normalizeAmount(polled.amount) !== normalizeAmount(record.amount)) {
       return json({ error: "PayNow poll verification failed.", code: "poll_unverified", unlocked: false }, 409);
     }
-    record.status = "paid";
-    record.paidAt = Date.now();
-    await savePayment(record);
-    await markAccountUnlockedById(record.userId, reference);
+    try {
+      await applyPaidMembership(record);
+    } catch {
+      return json({ error: "Payment could not be recorded atomically.", code: "payment_lock_unavailable", unlocked: false }, 503);
+    }
     return json({ ok: true, reference, unlocked: true });
   }
 
   if (status === "cancelled" || status === "failed" || status === "disputed") {
-    record.status = "failed";
-    await savePayment(record);
+    await withPaymentLock(record.reference, async () => {
+      const current = (await loadPayment(record.reference)) ?? record;
+      if (current.status === "paid") return;
+      current.status = "failed";
+      await savePayment(current);
+    });
   }
   return json({ ok: true, reference, status, unlocked: false });
-}
-
-function latestPaymentForUser(userId: string): PendingPayment | null {
-  const matches = Array.from(pendingPayments.values()).filter((record) => record.userId === userId);
-  matches.sort((a, b) => b.createdAt - a.createdAt);
-  return matches[0] ?? null;
 }
 
 export async function paynowStatusRoute(request: Request): Promise<Response> {
@@ -283,16 +397,18 @@ export async function paynowStatusRoute(request: Request): Promise<Response> {
   if (!user) return json({ error: "Sign in to check payment status.", code: "unauthorized" }, 401);
   const url = new URL(request.url);
   const reference = (url.searchParams.get("reference") || url.searchParams.get("order") || url.searchParams.get("orderid") || "").trim();
-  const record = reference ? await loadPayment(reference) : latestPaymentForUser(user.id);
+  let record = reference ? await loadPayment(reference) : await latestPaymentForUser(user.id);
   if (!record || record.userId !== user.id) {
     return json({ status: "failed", unlocked: false, paid: false, error: "Payment record not found." }, 404);
   }
+  record = await settlePendingFromPoll(record);
+  const refreshed = await readCurrentUser(request);
   return json({
     reference: record.reference,
     status: record.status,
     amount: record.amount,
     currency: record.currency,
-    unlocked: record.status === "paid" && user.unlocked,
+    unlocked: record.status === "paid" && Boolean(refreshed?.unlocked),
     paid: record.status === "paid",
     source: "server_record",
   });

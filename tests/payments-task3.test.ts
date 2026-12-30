@@ -33,8 +33,8 @@ function mockPaynow(options: { amount: string; initiationHash?: "good" | "bad"; 
     if (url.includes("initiatetransaction")) {
       const fields: Record<string, string> = {
         status: "Ok",
-        browserurl: "https://paynow.example/browse",
-        pollurl: "https://paynow.example/poll",
+        browserurl: "https://www.paynow.co.zw/interface/browse",
+        pollurl: "https://www.paynow.co.zw/interface/poll",
       };
       fields.hash = options.initiationHash === "bad" ? "DEADBEEF" : hashFields(fields);
       return new Response(new URLSearchParams(fields).toString());
