@@ -4,9 +4,11 @@ on:
   pull_request:
   push:
     branches: [main]
+  deployment_status:
 
 jobs:
   test:
+    if: github.event_name != 'deployment_status'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -18,3 +20,50 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+
+  build-smoke:
+    if: github.event_name != 'deployment_status'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Serve production build and smoke-test locally
+        run: |
+          npm run preview:smoke &
+          for i in $(seq 1 30); do
+            if curl -sf -o /dev/null http://127.0.0.1:4173/api/health; then
+              break
+            fi
+            sleep 1
+          done
+          SMOKE_EXPECT_PREVIEW_CSP=0 npm run smoke -- http://127.0.0.1:4173
+
+  preview-smoke:
+    if: github.event_name == 'deployment_status' && github.event.deployment_status.state == 'success' && (github.event.deployment.environment == 'Preview' || github.event.deployment_status.environment == 'Preview' || github.event.deployment.environment == 'preview')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.deployment.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Smoke-test Vercel preview
+        env:
+          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+          PREVIEW_URL: ${{ github.event.deployment_status.target_url || github.event.deployment_status.environment_url }}
+        run: |
+          if [ -z "$VERCEL_AUTOMATION_BYPASS_SECRET" ]; then
+            echo "Notice: VERCEL_AUTOMATION_BYPASS_SECRET is not set; skipping preview smoke because Deployment Protection may block unauthenticated requests."
+            exit 0
+          fi
+          if [ -z "$PREVIEW_URL" ]; then
+            echo "Preview deployment URL is missing."
+            exit 1
+          fi
+          SMOKE_EXPECT_PREVIEW_CSP=1 npm run smoke -- "$PREVIEW_URL"

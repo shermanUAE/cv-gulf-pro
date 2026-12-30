@@ -1,9 +1,38 @@
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { loadEnv, type Plugin } from "vite";
 import { defineConfig } from "vitest/config";
+import { contentSecurityPolicy } from "./middleware";
 import { route } from "./server/router";
+
+const SPA_ROUTES = new Set([
+  "/",
+  "/builder",
+  "/cover-letter",
+  "/resignation-letter",
+  "/insights",
+  "/salary-guide",
+  "/faq",
+  "/jobs",
+  "/support",
+  "/uae-guide",
+  "/dashboard",
+  "/toolkit",
+  "/applications",
+  "/mock-interview",
+  "/auth",
+  "/login",
+  "/signup",
+  "/uae-overstay-fines",
+  "/platinum",
+  "/terms",
+  "/privacy",
+  "/refund",
+  "/admin",
+]);
 
 function readBody(req: IncomingMessage) {
   return new Promise<Buffer>((resolve, reject) => {
@@ -55,7 +84,32 @@ function apiPlugin(): Plugin {
       server.middlewares.use(handle);
     },
     configurePreviewServer(server) {
+      server.middlewares.use((_req, res, next) => {
+        res.setHeader("Content-Security-Policy", contentSecurityPolicy(process.env.VERCEL_ENV || "production"));
+        res.setHeader("Strict-Transport-Security", "max-age=63072000; includeSubDomains; preload");
+        res.setHeader("X-Content-Type-Options", "nosniff");
+        res.setHeader("X-Frame-Options", "DENY");
+        res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+        res.setHeader("Permissions-Policy", "camera=(self), microphone=(self), geolocation=()");
+        next();
+      });
       server.middlewares.use(handle);
+      server.middlewares.use((req, res, next) => {
+        const pathname = (req.url || "/").split("?")[0] || "/";
+        if (pathname.startsWith("/api/") || SPA_ROUTES.has(pathname)) {
+          next();
+          return;
+        }
+        const file = join(server.config.root, "dist", pathname);
+        if (existsSync(file)) {
+          next();
+          return;
+        }
+        const notFound = join(server.config.root, "dist", "404.html");
+        res.statusCode = 404;
+        res.setHeader("content-type", "text/html; charset=utf-8");
+        res.end(existsSync(notFound) ? readFileSync(notFound) : "Page not found");
+      });
     },
   };
 }

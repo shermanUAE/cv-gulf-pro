@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { markEmailVerifiedForTests, resetAuthStoreForTests } from "../server/auth.js";
-import { contentSecurityPolicy } from "../server/csp.js";
+import middleware, { contentSecurityPolicy } from "../middleware.js";
 import { computePaynowHash, resetPaynowStoreForTests } from "../server/payments-paynow.js";
 import { resetRateLimitMemoryForTests } from "../server/ratelimit.js";
 import { route } from "../server/router.js";
@@ -165,8 +165,21 @@ describe("Follow-up fixes", () => {
     const vercel = readFileSync(new URL("../vercel.json", import.meta.url), "utf8");
     expect(vercel).not.toContain("vercel.live");
     expect(vercel).not.toContain("pusher.com");
-    const middleware = readFileSync(new URL("../middleware.ts", import.meta.url), "utf8");
-    expect(middleware).toContain("VERCEL_ENV");
-    expect(middleware).toContain("contentSecurityPolicy");
+    const source = readFileSync(new URL("../middleware.ts", import.meta.url), "utf8");
+    expect(source).toContain("VERCEL_ENV");
+    expect(source).not.toMatch(/from ["']\.\//);
+  });
+
+  it("loads middleware and sets CSP from VERCEL_ENV", () => {
+    process.env.VERCEL_ENV = "production";
+    const production = middleware();
+    expect(production.headers.get("x-middleware-next")).toBe("1");
+    expect(production.headers.get("Content-Security-Policy")).toBe(contentSecurityPolicy("production"));
+    expect(production.headers.get("Content-Security-Policy")).not.toContain("vercel.live");
+
+    process.env.VERCEL_ENV = "preview";
+    const preview = middleware();
+    expect(preview.headers.get("Content-Security-Policy")).toContain("https://vercel.live");
+    expect(preview.headers.get("Content-Security-Policy")).toContain("wss://ws-us3.pusher.com");
   });
 });
