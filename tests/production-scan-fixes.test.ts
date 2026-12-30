@@ -262,6 +262,8 @@ describe("Production scan fixes", () => {
       salaryMin: null,
       source: "",
       limit: 10,
+      page: 1,
+      offset: 0,
     };
     const jobs = await firecrawlAdapter.search(query, AbortSignal.timeout(1000));
     expect(jobs[0]?.title).toContain("ICT & ELV Engineer");
@@ -290,6 +292,8 @@ describe("Production scan fixes", () => {
       salaryMin: null,
       source: "",
       limit: 10,
+      page: 1,
+      offset: 0,
     });
     const jooble = result.sources.find((item) => item.id === "jooble");
     expect(jooble?.status).toBe("skipped");
@@ -307,6 +311,8 @@ describe("Production scan fixes", () => {
       salaryMin: null,
       source: "",
       limit: 10,
+      page: 1,
+      offset: 0,
     });
     globalThis.fetch = (async (input: RequestInfo | URL) => {
       if (String(input).includes("jooble")) {
@@ -324,6 +330,8 @@ describe("Production scan fixes", () => {
       salaryMin: null,
       source: "",
       limit: 10,
+      page: 1,
+      offset: 0,
     });
     expect(uae.sources.find((item) => item.id === "jooble")?.status).not.toBe("capped");
     expect(joobleCalls).toBe(1);
@@ -337,6 +345,8 @@ describe("Production scan fixes", () => {
       salaryMin: null,
       source: "",
       limit: 10,
+      page: 1,
+      offset: 0,
     }, AbortSignal.timeout(1000))).rejects.toThrow(/not_covered/);
   });
 
