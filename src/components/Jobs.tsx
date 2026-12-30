@@ -1,11 +1,12 @@
-import { useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { SiteFooter, SiteHeader, PhotoBanner } from "./SiteHeader";
 import { Button } from "./ui/button";
-import { MemberTools } from "./MemberTools";
 import { postAi } from "../lib/ai-client";
 import { publicError } from "../lib/public-error";
 import { loadDraftState } from "../lib/drafts";
 import { useLocale } from "../lib/i18n";
+
+const MemberTools = lazy(() => import("./MemberTools").then((mod) => ({ default: mod.MemberTools })));
 
 type JobCard = {
   id?: string;
@@ -87,6 +88,21 @@ export function Jobs() {
     };
   }
 
+  useEffect(() => {
+    const shell = document.getElementById("jobs-lcp-shell");
+    if (!shell) return;
+    let timer = 0;
+    const hide = () => {
+      shell.classList.add("is-fading");
+      timer = window.setTimeout(() => {
+        shell.hidden = true;
+      }, 180);
+    };
+    if (document.fonts?.ready) void document.fonts.ready.then(hide);
+    else hide();
+    return () => window.clearTimeout(timer);
+  }, []);
+
   async function search(next = role) {
     setBusy(true);
     setError(null);
@@ -120,7 +136,9 @@ export function Jobs() {
   return (
     <div className="min-h-screen bg-sand-50 text-navy-900">
       <SiteHeader />
-      <PhotoBanner image="/images/dubai-difc-parallax.jpg" title={t("jobs.pageTitle")} lede={t("jobs.pageLede")} />
+      <div className="jobs-page-banner">
+        <PhotoBanner image="/images/dubai-difc-parallax.webp" title={t("jobs.pageTitle")} lede={t("jobs.pageLede")} priority />
+      </div>
       <div className="mx-auto grid max-w-6xl gap-8 px-6 py-10">
         <section className="rounded-2xl bg-white p-6 ring-1 ring-black/5">
           <div className="mb-4 flex flex-wrap gap-2">
@@ -208,6 +226,13 @@ export function Jobs() {
             {busy ? t("jobs.searching") : t("jobs.search")}
           </Button>
           {error && <p className="mt-3 text-sm text-red-800">{error}</p>}
+          {busy && (
+            <ul className="mt-4 grid gap-3 md:grid-cols-2" aria-hidden="true">
+              {[0, 1, 2, 3].map((item) => (
+                <li key={item} className="h-28 animate-pulse rounded-xl bg-sand-100" />
+              ))}
+            </ul>
+          )}
           {result?.mode === "setup" && <p className="mt-4 text-sm text-navy-900/70">{t("jobs.setup")}</p>}
           {result?.mode === "live" && result.jobs.length === 0 && <p className="mt-4 text-sm">{result.notice || t("jobs.empty")}</p>}
           {result?.mode === "live" && result.jobs.length > 0 && (
@@ -253,7 +278,9 @@ export function Jobs() {
             </Button>
           )}
         </section>
-        <MemberTools cv={cv ?? null} />
+        <Suspense fallback={<div className="h-40 animate-pulse rounded-2xl bg-white" />}>
+          <MemberTools cv={cv ?? null} />
+        </Suspense>
       </div>
       <SiteFooter />
     </div>

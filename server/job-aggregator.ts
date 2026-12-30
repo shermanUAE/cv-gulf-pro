@@ -13,6 +13,7 @@ export type SourceSummary = {
   status: SourceStatus;
   latencyMs: number;
   error?: string;
+  reason?: string;
 };
 
 export type AggregatorResult = {
@@ -138,7 +139,7 @@ export function normalisedQueryKey(query: JobSearchQuery) {
 }
 
 export function providerCacheKey(provider: string, query: JobSearchQuery) {
-  return `cvgulf:jobs:v5:${provider}:${normalisedQueryKey(query)}`;
+  return `cvgulf:jobs:v6:${provider}:${normalisedQueryKey(query)}`;
 }
 
 export function cacheKeyFor(query: JobSearchQuery) {
@@ -306,7 +307,8 @@ function logSource(summary: SourceSummary, phrase: string) {
       count: summary.count,
       latencyMs: summary.latencyMs,
       status: summary.status,
-      error: summary.error ?? null,
+      error: summary.status === "error" ? summary.error ?? null : null,
+      reason: summary.reason ?? null,
       phrase: phrase.slice(0, 120),
     }),
   );
@@ -389,6 +391,19 @@ async function loadProvider(adapter: JobAdapter, query: JobSearchQuery): Promise
 
   const task = (async (): Promise<ProviderLoad> => {
     try {
+      if (adapter.id === "jooble" && query.country !== "UAE") {
+        return {
+          jobs: [],
+          summary: {
+            id: adapter.id,
+            label: adapter.label,
+            count: 0,
+            status: "skipped",
+            latencyMs: Date.now() - started,
+            reason: "not_covered",
+          },
+        };
+      }
       if (paidProviderDailyCap(adapter.id) != null) {
         const allowed = await consumePaidProviderCall(adapter.id);
         if (!allowed) {
@@ -417,15 +432,16 @@ async function loadProvider(adapter: JobAdapter, query: JobSearchQuery): Promise
       };
     } catch (error) {
       const message = error instanceof Error ? error.message : "error";
+      const skipped = message === "not_covered" || Boolean(error && typeof error === "object" && "skip" in error && (error as { skip?: boolean }).skip);
       return {
         jobs: [],
         summary: {
           id: adapter.id,
           label: adapter.label,
           count: 0,
-          status: "error",
+          status: skipped ? "skipped" : "error",
           latencyMs: Date.now() - started,
-          error: message.slice(0, 80),
+          ...(skipped ? { reason: "not_covered" } : { error: message.slice(0, 80) }),
         },
       };
     }

@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Link } from "react-router-dom";
 import { Languages, LoaderCircle, Plus, Sparkles, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
-import { postAi } from "../lib/ai-client";
+import { ClientError, postAi } from "../lib/ai-client";
 import { publicError } from "../lib/public-error";
 import { hasContent, type CV, type CvContent } from "../lib/builder-model";
 
@@ -11,6 +12,7 @@ import { suggestSector, uaeSectors } from "../lib/options";
 import { SectorPicker } from "./SectorPicker";
 import { useLocale } from "../lib/i18n";
 import { aiToolsCopy, builderCopy } from "../lib/ui-copy";
+import { useAuth } from "../lib/session";
 const field = "w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground";
 const summaryModes = ["More concise", "More impactful", "More senior", "ATS-optimised"] as const;
 const modeKey = { "More concise": "concise", "More impactful": "impact", "More senior": "senior", "ATS-optimised": "ats" } as const;
@@ -331,11 +333,18 @@ export function AtsTool({ cv, apply }: { cv: CV; apply: (patch: Partial<CV>) => 
 export function CvImport({ cv, apply }: { cv: CV; apply: (patch: Partial<CV>) => void }) {
   const { locale } = useLocale();
   const copy = aiToolsCopy(locale);
+  const auth = useAuth();
   const input = useRef<HTMLInputElement>(null);
   const { busy, run } = useAiRun();
   const [result, setResult] = useState<Partial<CV> | null>(null);
   const [applied, setApplied] = useState(false);
+  const [needsSignIn, setNeedsSignIn] = useState(false);
   const upload = (file: File) => {
+    setNeedsSignIn(false);
+    if (!auth.user) {
+      setNeedsSignIn(true);
+      return;
+    }
     void run(async () => {
       if (file.size > 3_500_000) throw Object.assign(new Error("large"), { code: "too_large" });
       const dataBase64 = await new Promise<string>((resolve, reject) => {
@@ -349,13 +358,21 @@ export function CvImport({ cv, apply }: { cv: CV; apply: (patch: Partial<CV>) =>
         : file.name.toLowerCase().endsWith(".docx")
           ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
           : "text/plain";
-      const parsed = await postAi<{ content: CvContent; identity: { email: string; phone: string; linkedin: string } }>("/api/cv/parse", {
-        language: cv.cvLanguage,
-        mimeType,
-        dataBase64,
-        ...(mimeType === "text/plain" ? { text: await file.text() } : {}),
-      });
-      setResult({ ...parsed.content, email: parsed.identity.email, phone: parsed.identity.phone, linkedin: parsed.identity.linkedin });
+      try {
+        const parsed = await postAi<{ content: CvContent; identity: { email: string; phone: string; linkedin: string } }>("/api/cv/parse", {
+          language: cv.cvLanguage,
+          mimeType,
+          dataBase64,
+          ...(mimeType === "text/plain" ? { text: await file.text() } : {}),
+        });
+        setResult({ ...parsed.content, email: parsed.identity.email, phone: parsed.identity.phone, linkedin: parsed.identity.linkedin });
+      } catch (caught) {
+        if (caught instanceof ClientError && caught.code === "unauthorized") {
+          setNeedsSignIn(true);
+          return;
+        }
+        throw caught;
+      }
     });
   };
   return (
@@ -365,6 +382,11 @@ export function CvImport({ cv, apply }: { cv: CV; apply: (patch: Partial<CV>) =>
         {busy ? copy.reading : builderCopy(locale).importCv}
       </Button>
       <input ref={input} aria-label={copy.existingFile} type="file" accept=".pdf,.docx,.txt,application/pdf,text/plain" hidden onChange={(event) => { const file = event.target.files?.[0]; if (file) upload(file); event.target.value = ""; }} />
+      {needsSignIn && (
+        <p className="text-sm text-red-800">
+          {copy.signInParse} <Link to="/login?next=/builder" className="font-semibold underline">{copy.signInLink}</Link>
+        </p>
+      )}
       {applied && <AiNote />}
       {result && (
         <Review

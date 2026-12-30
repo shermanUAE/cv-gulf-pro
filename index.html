@@ -9,7 +9,16 @@
       content="Build a recruiter-ready UAE CV in English or Arabic, search live UAE jobs, benchmark 25-sector salaries, and practise live mock interviews — 49 AED once-off Lifetime Access."
     />
     <link rel="canonical" href="https://www.cvgulfpro.com/" />
-    <link rel="preload" as="image" href="/images/hero-slider/01-emirates-palace-480.avif" type="image/avif" fetchpriority="high" imagesrcset="/images/hero-slider/01-emirates-palace-480.avif 480w, /images/hero-slider/01-emirates-palace-640.avif 640w" imagesizes="100vw" />
+    <script>
+      (function () {
+        var path = location.pathname;
+        if (path === "/jobs") {
+          document.write('<link rel="preload" as="image" href="/images/dubai-difc-parallax.webp" type="image/webp" fetchpriority="high">');
+        } else if (path === "/" || path === "") {
+          document.write('<link rel="preload" as="image" href="/images/hero-slider/01-emirates-palace-480.avif" type="image/avif" fetchpriority="high" imagesrcset="/images/hero-slider/01-emirates-palace-480.avif 480w, /images/hero-slider/01-emirates-palace-640.avif 640w" imagesizes="100vw">');
+        }
+      })();
+    </script>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="icon" type="image/x-icon" href="/favicon.ico" />
     <meta property="og:type" content="website" />
@@ -30,9 +39,56 @@
       content="UAE-ready CV builder (English &amp; Arabic), live UAE jobs, 25-sector Salary Guide, 17-page Relocation Guide &amp; Live Mock Interviews. 49 AED once-off."
     />
     <meta name="twitter:image" content="https://www.cvgulfpro.com/og-image.png" />
+    <style>
+      #jobs-lcp-shell { position: fixed; inset: 0 0 auto 0; z-index: 50; pointer-events: none; background: #fbfaf7; transition: opacity 0.16s linear; }
+      #jobs-lcp-shell[hidden] { display: none; }
+      #jobs-lcp-shell.is-fading { opacity: 0; }
+      .jobs-lcp-nav { min-height: 4rem; border-bottom: 1px solid rgba(15, 23, 42, 0.08); background: rgba(251, 250, 247, 0.95); }
+      .jobs-lcp-banner { position: relative; overflow: hidden; min-height: 248px; background: #020617; color: #fbfaf7; }
+      @media (min-width: 1024px) { .jobs-lcp-banner { min-height: 272px; } }
+      .jobs-lcp-banner img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0.5; }
+      .jobs-lcp-banner .shade { position: absolute; inset: 0; background: linear-gradient(to bottom, rgba(0,0,0,.75), rgba(2,6,23,.7), #020617); }
+      .jobs-lcp-banner .inner { position: relative; max-width: 72rem; margin: 0 auto; padding: 4rem 1.5rem; }
+      .jobs-lcp-banner .jobs-lcp-title { margin: 0; min-height: 2.6rem; font-size: 2.25rem; font-weight: 500; line-height: 1.15; font-family: Newsreader, "IBM Plex Sans Arabic", ui-serif, Georgia, serif; }
+      .jobs-lcp-banner p { margin: 1rem 0 0; min-height: 3rem; max-width: 42rem; color: rgba(251, 250, 247, 0.8); }
+      #jobs-lcp-shell .jobs-lcp-title, #jobs-lcp-shell p { visibility: hidden; }
+      #jobs-lcp-shell.fonts-ready .jobs-lcp-title, #jobs-lcp-shell.fonts-ready p { visibility: visible; }
+      @media (min-width: 1024px) { .jobs-lcp-banner .jobs-lcp-title { min-height: 3.45rem; font-size: 3rem; } }
+      html[dir="rtl"] .jobs-lcp-banner .jobs-lcp-title,
+      html[dir="rtl"] .jobs-lcp-banner p { font-family: "IBM Plex Sans Arabic", Newsreader, ui-sans-serif, system-ui, sans-serif; }
+    </style>
   </head>
   <body>
     <div id="root"></div>
+    <script>
+      (function () {
+        if (location.pathname !== "/jobs") return;
+        var locale = "en";
+        try {
+          var query = new URL(location.href).searchParams.get("lang");
+          var saved = query === "ar" || query === "en" ? query : localStorage.getItem("cv-gulf:locale");
+          if (saved === "ar" || saved === "en") locale = saved;
+        } catch (e) {}
+        document.documentElement.lang = locale;
+        document.documentElement.dir = locale === "ar" ? "rtl" : "ltr";
+        var shell = document.createElement("div");
+        shell.id = "jobs-lcp-shell";
+        shell.setAttribute("aria-hidden", "true");
+        shell.innerHTML =
+          '<div class="jobs-lcp-nav"></div>' +
+          '<header class="jobs-lcp-banner">' +
+          '<img src="/images/dubai-difc-parallax.webp" alt="" width="1600" height="900" fetchpriority="high" decoding="sync">' +
+          '<div class="shade"></div>' +
+          '<div class="inner"><div class="jobs-lcp-title" id="jobs-lcp-title"></div><p id="jobs-lcp-lede"></p></div>' +
+          "</header>";
+        document.body.insertBefore(shell, document.body.firstChild);
+        document.getElementById("jobs-lcp-title").textContent = locale === "ar" ? "وظائف الخليج المباشرة" : "Live Gulf Jobs";
+        document.getElementById("jobs-lcp-lede").textContent = locale === "ar" ? "ابحث في الوظائف المباشرة عبر الخليج وافتح الإعلان الأصلي للتقديم." : "Search live openings across the Gulf and open the original listing to apply.";
+        var reveal = function () { shell.classList.add("fonts-ready"); };
+        if (document.fonts && document.fonts.ready) document.fonts.ready.then(reveal);
+        else reveal();
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

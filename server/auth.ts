@@ -20,6 +20,7 @@ export type Account = {
   emailVerified: boolean;
   paymentReference?: string;
   sessionVersion?: number;
+  locale?: "en" | "ar";
 };
 
 export type PublicUser = { id: string; email: string; name: string; unlocked: boolean; emailVerified: boolean };
@@ -36,7 +37,17 @@ const SignupInput = z.object({
   name: z.string().trim().min(2).max(80),
   email: z.string().trim().email().max(160),
   password: z.string().min(8).max(72),
+  locale: z.enum(["en", "ar"]).optional(),
 });
+
+function parseLocale(value: unknown): "en" | "ar" {
+  return value === "ar" ? "ar" : "en";
+}
+
+function localeFromBody(raw: unknown, fallback: "en" | "ar" = "en"): "en" | "ar" {
+  if (raw && typeof raw === "object" && "locale" in raw) return parseLocale((raw as { locale?: unknown }).locale);
+  return fallback;
+}
 
 const LoginInput = z.object({
   email: z.string().trim().email().max(160),
@@ -117,7 +128,7 @@ function hashToken(token: string) {
   return createHash("sha256").update(token).digest("hex");
 }
 
-async function issueVerificationToken(account: Account, origin: string) {
+async function issueVerificationToken(account: Account, origin: string, locale: "en" | "ar" = account.locale ?? "en") {
   const token = randomBytes(24).toString("base64url");
   const record = { accountId: account.id, email: account.email, expiresAt: Date.now() + VERIFY_TTL_MS };
   verifyTokens.set(hashToken(token), record);
@@ -127,8 +138,11 @@ async function issueVerificationToken(account: Account, origin: string) {
   const link = `${origin}/api/auth/verify?token=${encodeURIComponent(token)}`;
   const delivery = await sendTransactionalEmail({
     to: account.email,
-    subject: "Verify your CV Gulf Pro email",
-    text: `Confirm this email address to use checkout and membership on CV Gulf Pro.\n\n${link}\n\nThis link expires in 24 hours and can be used once.`,
+    subject: locale === "ar" ? "أكّد بريدك الإلكتروني في سي في جلف برو" : "Verify your CV Gulf Pro email",
+    text:
+      locale === "ar"
+        ? `أكّد هذا البريد لاستخدام الدفع والعضوية في سي في جلف برو.\n\n${link}\n\nينتهي هذا الرابط خلال ٢٤ ساعة ويمكن استخدامه مرة واحدة.`
+        : `Confirm this email address to use checkout and membership on CV Gulf Pro.\n\n${link}\n\nThis link expires in 24 hours and can be used once.`,
   });
   return { token, sent: delivery.sent, reason: delivery.reason };
 }
@@ -212,6 +226,27 @@ function accountKey(email: string) {
   return `cvgulf:user:${email}`;
 }
 
+function localeKey(email: string) {
+  return `cvgulf:user:locale:${email}`;
+}
+
+async function readAccountLocale(email: string): Promise<"en" | "ar" | null> {
+  if (!platformStatus().storageConfigured) return null;
+  const reply = await redis(["GET", localeKey(email)]);
+  if (!reply.ok) return null;
+  return reply.result === "ar" || reply.result === "en" ? reply.result : null;
+}
+
+export async function saveAccountLocale(email: string, locale: "en" | "ar") {
+  const local = memory.get(email);
+  if (local) local.locale = locale;
+  const byId = local ? memoryById.get(local.id) : undefined;
+  if (byId) byId.locale = locale;
+  if (platformStatus().storageConfigured) {
+    await redis(["SET", localeKey(email), locale]);
+  }
+}
+
 function assertAccountStore() {
   if (redisRequired() && !platformStatus().storageConfigured) {
     throw new AccountStoreError("Account storage requires Redis in production.");
@@ -222,7 +257,11 @@ async function readStored(email: string) {
   assertAccountStore();
   if (!redisRequired()) {
     const local = memory.get(email);
-    if (local) return local;
+    if (local) {
+      const storedLocale = await readAccountLocale(email);
+      if (storedLocale) local.locale = storedLocale;
+      return local;
+    }
   }
   if (platformStatus().storageConfigured) {
     const reply = await redis(["GET", accountKey(email)]);
@@ -236,6 +275,8 @@ async function readStored(email: string) {
       const account = JSON.parse(raw) as Account;
       if (account.email) {
         if (account.emailVerified === undefined) account.emailVerified = false;
+        const storedLocale = await readAccountLocale(account.email);
+        if (storedLocale) account.locale = storedLocale;
         memory.set(account.email, account);
         memoryById.set(account.id, account);
       }
@@ -323,6 +364,8 @@ async function readStoredById(accountId: string) {
     if (typeof reply.result === "string" && reply.result) {
       try {
         const account = JSON.parse(reply.result) as Account;
+        const storedLocale = await readAccountLocale(account.email);
+        if (storedLocale) account.locale = storedLocale;
         memory.set(account.email, account);
         memoryById.set(account.id, account);
         return account;
@@ -533,11 +576,18 @@ async function authRouteInner(request: Request, action: "signup" | "login" | "lo
           await redis(["SET", `cvgulf:reset:${hashToken(token)}`, JSON.stringify(record), "EX", Math.ceil(RESET_TTL_MS / 1000)]);
         }
         lastIssuedResetToken = token;
+        const locale = localeFromBody(raw, account.locale ?? "en");
+        if (locale !== account.locale) {
+          await saveAccountLocale(account.email, locale);
+        }
         const link = `${new URL(request.url).origin}/login?reset=${encodeURIComponent(token)}`;
         await sendTransactionalEmail({
           to: account.email,
-          subject: "Reset your CV Gulf Pro password",
-          text: `Use this link to choose a new password. It expires in 30 minutes and can be used once.\n\n${link}`,
+          subject: locale === "ar" ? "إعادة تعيين كلمة مرور سي في جلف برو" : "Reset your CV Gulf Pro password",
+          text:
+            locale === "ar"
+              ? `استخدم هذا الرابط لاختيار كلمة مرور جديدة. ينتهي خلال ٣٠ دقيقة ويمكن استخدامه مرة واحدة.\n\n${link}`
+              : `Use this link to choose a new password. It expires in 30 minutes and can be used once.\n\n${link}`,
         });
       }
     }
@@ -584,7 +634,13 @@ async function authRouteInner(request: Request, action: "signup" | "login" | "lo
     const account = await readAccount(request, session.email);
     if (!account) return json({ error: "Sign in to resend the verification email.", code: "unauthorized" }, 401);
     if (account.emailVerified) return json({ ok: true, alreadyVerified: true });
-    const issued = await issueVerificationToken(account, new URL(request.url).origin);
+    const raw = await bodyOf(request);
+    const locale = localeFromBody(raw, account.locale ?? "en");
+    if (locale !== account.locale) {
+      await saveAccountLocale(account.email, locale);
+      account.locale = locale;
+    }
+    const issued = await issueVerificationToken(account, new URL(request.url).origin, locale);
     lastIssuedVerifyToken = issued.token;
     if (!issued.sent) {
       return json({
@@ -637,9 +693,10 @@ async function authRouteInner(request: Request, action: "signup" | "login" | "lo
     const email = parsed.data.email.toLowerCase();
     if (await readAccount(request, email)) return json({ error: "An account with that email already exists. Log in instead.", code: "invalid" }, 409);
     const { salt, passwordHash } = hashPassword(parsed.data.password);
-    const account: Account = { id: randomBytes(12).toString("base64url"), email, name: parsed.data.name, salt, passwordHash, unlocked: false, emailVerified: false };
+    const account: Account = { id: randomBytes(12).toString("base64url"), email, name: parsed.data.name, salt, passwordHash, unlocked: false, emailVerified: false, locale: parsed.data.locale ?? "en" };
     await saveStored(account);
-    const issued = await issueVerificationToken(account, new URL(request.url).origin);
+    await saveAccountLocale(account.email, account.locale ?? "en");
+    const issued = await issueVerificationToken(account, new URL(request.url).origin, account.locale);
     lastIssuedVerifyToken = issued.token;
     return authResponse(request, account, 201, {
       user: publicUser(account),

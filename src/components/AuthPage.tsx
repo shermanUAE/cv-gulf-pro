@@ -55,7 +55,7 @@ export function AuthPage() {
     try {
       if (tab === "signup") {
         if (!termsAccepted) throw new Error(copy.termsRequired);
-        const created = await auth.signup({ name, email, password });
+        const created = await auth.signup({ name, email, password, locale });
         await fetch("/api/usage/terms-accept", {
           method: "POST",
           credentials: "same-origin",
@@ -70,7 +70,7 @@ export function AuthPage() {
           method: "POST",
           credentials: "include",
           headers: { "content-type": "application/json", ...turnstileHeaders() },
-          body: JSON.stringify({ email }),
+          body: JSON.stringify({ email, locale }),
         });
         const payload = (await response.json().catch(() => ({}))) as { error?: string; message?: string };
         if (!response.ok) throw new Error(payload.error || copy.retry);
@@ -138,7 +138,7 @@ export function AuthPage() {
           <TurnstileField />
           {verifyToken && <button type="button" disabled={busy} className="mt-4 w-full rounded-xl bg-gold-600 py-3 text-sm font-semibold text-navy-950" onClick={() => void verifyFromLink()}>{copy.verifyEmail}</button>}
           {auth.user && !auth.user.emailVerified && (
-            <button type="button" className="mt-3 w-full rounded-xl bg-white py-3 text-sm font-semibold ring-1 ring-black/10" onClick={() => void fetch("/api/auth/resend-verification", { method: "POST", credentials: "include" }).then(async (response) => {
+            <button type="button" className="mt-3 w-full rounded-xl bg-white py-3 text-sm font-semibold ring-1 ring-black/10" onClick={() => void fetch("/api/auth/resend-verification", { method: "POST", credentials: "include", headers: { "content-type": "application/json" }, body: JSON.stringify({ locale }) }).then(async (response) => {
               const payload = (await response.json().catch(() => ({}))) as { message?: string };
               setNotice(payload.message || (response.ok ? copy.checkEmail : copy.emailFailed));
             })}>{copy.resend}</button>

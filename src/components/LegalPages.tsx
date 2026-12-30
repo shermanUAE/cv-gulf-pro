@@ -3,33 +3,32 @@ import { Link } from "react-router-dom";
 import { PhotoBanner, SiteFooter, SiteHeader } from "./SiteHeader";
 import { useLocale } from "../lib/i18n";
 import { legalCopy } from "../lib/ui-copy";
-import { SUPPORT_EMAIL } from "../lib/plan-config";
-
-function DraftBanner({ text }: { text: string }) {
-  return (
-    <p role="status" className="rounded-xl border border-gold-600/40 bg-gold-600/10 px-4 py-3 text-sm font-semibold text-navy-900">
-      {text}
-    </p>
-  );
-}
 
 export function PrivacyPage() {
   const { locale } = useLocale();
   const copy = legalCopy(locale);
-  const ar = locale === "ar";
   return (
     <div className="min-h-screen bg-sand-50 text-navy-900">
       <SiteHeader />
       <PhotoBanner image="/images/dubai-difc-parallax.jpg" title={copy.privacyTitle} lede={copy.privacyLede} />
       <main className="mx-auto max-w-3xl space-y-6 px-6 py-10">
-        <DraftBanner text={copy.draft} />
         <section className="space-y-3 text-sm leading-relaxed text-navy-900/80">
-          <h2 className="font-display text-2xl text-navy-900">{ar ? "ما الذي نجمعه" : "What we collect"}</h2>
-          <p>{ar ? "نجمع بيانات الحساب مثل الاسم والبريد، ومسودات السيرة التي تحفظها، وسجلات الدفع اللازمة لتفعيل الوصول مدى الحياة." : "We collect account details such as name and email, CV drafts you save, and payment records needed to activate Lifetime Access."}</p>
-          <h2 className="font-display text-2xl text-navy-900">{ar ? "كيف نستخدم البيانات" : "How we use data"}</h2>
-          <p>{ar ? "نستخدم البيانات لتشغيل الحساب والتنزيلات والدعم ومنع الإساءة. لا نبيع بياناتك." : "We use data to run accounts, downloads, support, and abuse prevention. We do not sell your data."}</p>
-          <h2 className="font-display text-2xl text-navy-900">{ar ? "التواصل" : "Contact"}</h2>
-          <p>{ar ? `لأسئلة الخصوصية راسل ${SUPPORT_EMAIL}.` : `For privacy questions, email ${SUPPORT_EMAIL}.`}</p>
+          <h2 className="font-display text-2xl text-navy-900">{copy.privacyCollectTitle}</h2>
+          <p>{copy.privacyCollectBody}</p>
+          <h2 className="font-display text-2xl text-navy-900">{copy.privacyUseTitle}</h2>
+          <p>{copy.privacyUseBody}</p>
+          <h2 className="font-display text-2xl text-navy-900">{copy.privacyAiTitle}</h2>
+          <p>{copy.privacyAiBody}</p>
+          <h2 className="font-display text-2xl text-navy-900">{copy.privacyPayTitle}</h2>
+          <p>{copy.privacyPayBody}</p>
+          <h2 className="font-display text-2xl text-navy-900">{copy.privacyWhatsappTitle}</h2>
+          <p>{copy.privacyWhatsappBody}</p>
+          <h2 className="font-display text-2xl text-navy-900">{copy.privacyRetentionTitle}</h2>
+          <p>{copy.privacyRetentionBody}</p>
+          <h2 className="font-display text-2xl text-navy-900">{copy.privacyRightsTitle}</h2>
+          <p>{copy.privacyRightsBody}</p>
+          <h2 className="font-display text-2xl text-navy-900">{copy.privacyContactTitle}</h2>
+          <p>{copy.privacyContactBody}</p>
         </section>
       </main>
       <SiteFooter />
@@ -45,10 +44,13 @@ export function RefundPage() {
       <SiteHeader />
       <PhotoBanner image="/images/dubai-difc-parallax.jpg" title={copy.refundTitle} lede={copy.refundLede} />
       <main className="mx-auto max-w-3xl space-y-6 px-6 py-10">
-        <DraftBanner text={copy.draft} />
         <section className="space-y-3 text-sm leading-relaxed text-navy-900/80">
-          <h2 className="font-display text-2xl text-navy-900">{locale === "ar" ? "ضمان ١٤ يومًا" : "14-day guarantee"}</h2>
+          <h2 className="font-display text-2xl text-navy-900">{copy.refundGuaranteeTitle}</h2>
           <p>{copy.refundBody}</p>
+          <h2 className="font-display text-2xl text-navy-900">{copy.refundHowTitle}</h2>
+          <p>{copy.refundHowBody}</p>
+          <h2 className="font-display text-2xl text-navy-900">{copy.refundTimingTitle}</h2>
+          <p>{copy.refundTimingBody}</p>
           <p>
             <Link to="/support" className="font-semibold text-gold-700 underline">{locale === "ar" ? "صفحة الدعم" : "Support page"}</Link>
           </p>

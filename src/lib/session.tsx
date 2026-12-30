@@ -6,7 +6,7 @@ export type SessionUser = { id: string; email: string; name: string; unlocked: b
 type AuthApi = {
   user: SessionUser | null;
   ready: boolean;
-  signup: (input: { name: string; email: string; password: string }) => Promise<SessionUser & { verificationEmailSent?: boolean; message?: string }>;
+  signup: (input: { name: string; email: string; password: string; locale?: "en" | "ar" }) => Promise<SessionUser & { verificationEmailSent?: boolean; message?: string }>;
   login: (input: { email: string; password: string }) => Promise<SessionUser>;
   logout: () => Promise<void>;
   unlock: () => Promise<SessionUser>;

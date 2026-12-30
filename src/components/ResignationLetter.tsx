@@ -1,11 +1,14 @@
 import { useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { PhotoBanner, SiteFooter, SiteHeader } from "./SiteHeader";
 import { Button } from "./ui/button";
-import { postAi } from "../lib/ai-client";
+import { ClientError, postAi } from "../lib/ai-client";
 import { publicError } from "../lib/public-error";
 import { loadDraftState } from "../lib/drafts";
 import { deliverFile } from "../lib/export/download";
+import { useLocale } from "../lib/i18n";
+import { useAuth } from "../lib/session";
 
 const notices = [
   { id: "30", label: "30 days", days: 30 },
@@ -33,6 +36,10 @@ function pretty(value: string) {
 }
 
 export function ResignationLetter() {
+  const { locale } = useLocale();
+  const auth = useAuth();
+  const signIn = locale === "ar" ? "سجّل الدخول لاستخدام أداة رسالة الاستقالة" : "Sign in to use the resignation letter tool";
+  const signInLink = locale === "ar" ? "تسجيل الدخول" : "Sign in";
   const cv = useMemo(() => {
     const state = loadDraftState();
     return state.drafts.find((draft) => draft.id === state.activeId)?.cv ?? null;
@@ -51,6 +58,7 @@ export function ResignationLetter() {
   const [letter, setLetter] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [needsSignIn, setNeedsSignIn] = useState(false);
 
   const noticeItem = notices.find((item) => item.id === notice) ?? notices[0]!;
   const lastDay = addDays(resignationDate, noticeItem.days);
@@ -94,6 +102,13 @@ export function ResignationLetter() {
   async function polish() {
     setLoading(true);
     setError(null);
+    setNeedsSignIn(false);
+    if (!auth.user) {
+      setNeedsSignIn(true);
+      setError(signIn);
+      setLoading(false);
+      return;
+    }
     try {
       const result = await postAi<{ letter: string }>("/api/cv/resignation", {
         tone,
@@ -112,7 +127,12 @@ export function ResignationLetter() {
       });
       setLetter(result.letter);
     } catch (caught) {
-      setError(publicError(caught));
+      if (caught instanceof ClientError && caught.code === "unauthorized") {
+        setNeedsSignIn(true);
+        setError(signIn);
+      } else {
+        setError(publicError(caught));
+      }
     } finally {
       setLoading(false);
     }
@@ -162,7 +182,12 @@ export function ResignationLetter() {
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={settlement} onChange={(event) => { setLetter(""); setSettlement(event.target.checked); }} />Request final settlement and gratuity statement</label>
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={visa} onChange={(event) => { setLetter(""); setVisa(event.target.checked); }} />Request visa cancellation timeline</label>
           <Button className="h-auto w-full rounded-xl bg-navy-900 py-3 text-sm font-semibold text-sand-50" disabled={loading} onClick={() => void polish()}>{loading ? "Polishing…" : "Polish this letter"}</Button>
-          {error && <p className="text-sm text-red-800">{error}</p>}
+          {error && (
+            <p className="text-sm text-red-800">
+              {error}
+              {needsSignIn && <> <Link to="/login?next=/resignation-letter" className="font-semibold underline">{signInLink}</Link></>}
+            </p>
+          )}
         </div>
         <article className="document-preview min-h-[640px] bg-white p-8 font-serif text-[13px] leading-relaxed whitespace-pre-wrap shadow-2xl ring-1 ring-border sm:p-14">{shown}</article>
       </div>

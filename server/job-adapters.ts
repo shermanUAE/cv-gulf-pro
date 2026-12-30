@@ -8,7 +8,7 @@ import {
   sourceLabel,
 } from "./job-normalize.js";
 import { createGulfCareersAdapter } from "./job-gulfcareers.js";
-import { boardNameFromUrl, isIndividualUaePosting, stripTags, uaeMention } from "./job-posting.js";
+import { boardNameFromUrl, decodeEntities, isIndividualUaePosting, stripTags, uaeMention } from "./job-posting.js";
 import { COUNTRY_META, type AggregatedJob, type JobAdapter, type JobSearchQuery } from "./job-types.js";
 
 function timeoutMs() {
@@ -104,6 +104,9 @@ export const joobleAdapter: JobAdapter = {
   async search(query, signal) {
     const key = process.env.JOOBLE_API_KEY?.trim();
     if (!key) return [];
+    if (query.country !== "UAE") {
+      throw Object.assign(new Error("not_covered"), { skip: true, reason: "not_covered" });
+    }
     const host = COUNTRY_META[query.country].joobleHost;
     const response = await fetch(`https://${host}/api/${encodeURIComponent(key)}`, {
       method: "POST",
@@ -314,13 +317,13 @@ export const firecrawlAdapter: JobAdapter = {
     const seen = new Set<string>();
     for (const item of rows) {
       const url = item.url?.trim() ?? "";
-      const title = item.title?.trim() ?? "";
+      const title = decodeEntities(item.title?.trim() ?? "");
+      const snippet = decodeEntities(item.description ?? "");
       if (!url || !title || seen.has(url)) continue;
-      if (query.country === "UAE" && !isIndividualUaePosting({ url, title, snippet: item.description ?? "" })) continue;
+      if (query.country === "UAE" && !isIndividualUaePosting({ url, title, snippet })) continue;
       if (query.country !== "UAE" && !/^https?:\/\//i.test(url)) continue;
       seen.add(url);
       const split = companyFromTitle(title);
-      const snippet = item.description ?? "";
       const mapped = baseJob({
         title: split.title,
         company: split.company,

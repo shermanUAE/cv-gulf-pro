@@ -123,6 +123,13 @@
   outline: none;
 }
 .control:focus { box-shadow: 0 0 0 2px #c5a47e; }
+.jobs-page-banner header { min-height: 248px; }
+.jobs-page-banner h1 { min-height: 2.6rem; }
+.jobs-page-banner p { min-height: 3rem; }
+@media (min-width: 1024px) {
+  .jobs-page-banner header { min-height: 272px; }
+  .jobs-page-banner h1 { min-height: 3.45rem; }
+}
 
 /* Mock interview call */
 @keyframes interview-breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.016) translateY(-0.35%); } }

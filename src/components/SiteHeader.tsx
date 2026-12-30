@@ -114,7 +114,7 @@ export function SiteHeader({ children }: { children?: ReactNode }) {
           <div className="hidden sm:block">{account}</div>
           <div role="group" aria-label={copy.language} className="flex rounded-full bg-sand-100 p-0.5 text-xs">
             {(["en", "ar"] as Locale[]).map((item) => (
-              <button key={item} type="button" aria-pressed={locale === item} className={`rounded-full px-2 py-1 ${locale === item ? "bg-white font-semibold" : ""}`} onClick={() => setLocale(item)}>
+              <button key={item} type="button" aria-pressed={locale === item} className={`inline-flex min-h-11 min-w-11 items-center justify-center rounded-full px-2 py-1 ${locale === item ? "bg-white font-semibold" : ""}`} onClick={() => setLocale(item)}>
                 {item === "en" ? "EN" : "ع"}
               </button>
             ))}
@@ -217,10 +217,10 @@ export function SiteFooter() {
   );
 }
 
-export function PhotoBanner({ image, title, lede }: { image: string; title: string; lede: string }) {
+export function PhotoBanner({ image, title, lede, priority = false }: { image: string; title: string; lede: string; priority?: boolean }) {
   return (
     <header className="relative isolate overflow-hidden bg-navy-950 text-sand-50">
-      <img src={image} alt="" className="absolute inset-0 h-full w-full object-cover opacity-50" />
+      <img src={image} alt="" width={1600} height={900} decoding={priority ? "sync" : "async"} fetchPriority={priority ? "high" : "auto"} className="absolute inset-0 h-full w-full object-cover opacity-50" />
       <div className="absolute inset-0 bg-gradient-to-b from-black/75 via-navy-950/70 to-navy-950" />
       <div className="relative mx-auto max-w-6xl px-6 py-16">
         <h1 className="font-display text-4xl font-medium lg:text-5xl">{title}</h1>

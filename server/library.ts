@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { readSessionUser } from "./auth.js";
+import { readCurrentUser } from "./auth.js";
 import { json } from "./http.js";
 import { platformStatus } from "./status.js";
 
@@ -65,7 +65,7 @@ async function writeLibrary(email: string, items: LibraryItem[]) {
 }
 
 export async function libraryRoute(request: Request) {
-  const session = readSessionUser(request);
+  const session = await readCurrentUser(request);
   if (!session) return json({ error: "Sign in to open your saved CVs.", code: "unauthorized" }, 401);
   if (request.method === "GET" || request.method === "HEAD") {
     return json({ items: await readLibrary(session.email), synced: platformStatus().storageConfigured });

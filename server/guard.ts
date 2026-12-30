@@ -15,6 +15,8 @@ export interface GuardOptions {
   methods?: string[];
   /** Whether a verified session is required when FF_USAGE_LIMITS is ON */
   requireAuth?: boolean;
+  /** Always require a signed-in user, even when usage-limit flags are off */
+  alwaysRequireAuth?: boolean;
   /** Whether Cloudflare Turnstile is required when FF_BOT_PROTECTION is ON */
   requireTurnstile?: boolean;
   /** Rate limit bucket */
@@ -150,6 +152,13 @@ export async function guard(request: Request, options: GuardOptions): Promise<Gu
   // If both relevant flags are OFF, preserve 100% existing behaviour
   if (!active) {
     const user = await readCurrentUser(request).catch(() => null);
+    if (options.alwaysRequireAuth && !user) {
+      return {
+        allowed: false,
+        code: "unauthorized",
+        response: json({ error: "Please sign in to use this feature.", code: "unauthorized" }, 401),
+      };
+    }
     return { allowed: true, user, flagActive: false };
   }
 
@@ -173,7 +182,7 @@ export async function guard(request: Request, options: GuardOptions): Promise<Gu
 
   // 3. Verify session
   const user = await readCurrentUser(request).catch(() => null);
-  if (flags.usageLimits && options.requireAuth && !user) {
+  if ((options.alwaysRequireAuth || (flags.usageLimits && options.requireAuth)) && !user) {
     return {
       allowed: false,
       code: "unauthorized",

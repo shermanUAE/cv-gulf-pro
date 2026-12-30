@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { readSessionUser } from "./auth.js";
+import { readCurrentUser } from "./auth.js";
 import { json } from "./http.js";
 import { platformStatus } from "./status.js";
 
@@ -50,7 +50,7 @@ async function readItems(email: string) {
 }
 
 export async function applicationsRoute(request: Request) {
-  const session = readSessionUser(request);
+  const session = await readCurrentUser(request);
   if (!session) return json({ error: "Sign in to sync your applications.", code: "unauthorized" }, 401);
   const synced = platformStatus().storageConfigured;
   if (request.method === "GET" || request.method === "HEAD") return json({ items: await readItems(session.email), synced });

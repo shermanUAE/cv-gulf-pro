@@ -33,6 +33,15 @@ const latestByUser = new Map<string, string>();
 const memoryLocks = new Map<string, Promise<void>>();
 
 const PAYMENT_TTL_SECONDS = 60 * 60 * 24 * 30;
+const PAYNOW_START_FAILED = "Payment could not be started. Please try again or contact support@cvgulfpro.com.";
+
+export function redactEmails(value: string) {
+  return value.replace(/[A-Z0-9._%+*-]+@[A-Z0-9.*-]+\.[A-Z*]{2,}(?:\.[A-Z*]{2,})?/gi, "[redacted-email]");
+}
+
+function logPaynowInitiateFailure(detail: string) {
+  console.error("[paynow] initiate failed:", redactEmails(detail).slice(0, 300));
+}
 
 async function redisCommand(command: (string | number)[]) {
   const url = process.env.UPSTASH_REDIS_REST_URL?.replace(/\/$/, "");
@@ -232,16 +241,6 @@ export async function paynowInitiateRoute(request: Request): Promise<Response> {
   };
   fields.hash = computePaynowHash(fields, integrationKey);
 
-  await savePayment({
-    reference,
-    userId: user.id,
-    email: user.email,
-    amount,
-    currency: "USD",
-    status: "pending",
-    createdAt: Date.now(),
-  });
-
   const endpoint = process.env.PAYNOW_INITIATE_URL?.trim() || "https://www.paynow.co.zw/interface/initiatetransaction";
   try {
     const response = await fetch(endpoint, {
@@ -253,26 +252,34 @@ export async function paynowInitiateRoute(request: Request): Promise<Response> {
     const text = await response.text();
     const parsed = Object.fromEntries(new URLSearchParams(text).entries());
     if (parsed.status?.toLowerCase() !== "ok" || !parsed.browserurl) {
+      logPaynowInitiateFailure(parsed.error || parsed.status || text || "non-ok");
       return json(
         {
           configured: true,
           code: "paynow_initiate_failed",
-          error: parsed.error || "Could not start PayNow checkout. Please try again or contact support@cvgulfpro.com.",
+          error: PAYNOW_START_FAILED,
         },
         502,
       );
     }
     if (!verifyPaynowFieldsHash(parsed, integrationKey)) {
+      logPaynowInitiateFailure("initiation hash mismatch");
       return json({ configured: true, code: "invalid_initiation_hash", error: "PayNow initiation could not be verified." }, 502);
     }
     if (parsed.pollurl && !isPaynowPollUrl(parsed.pollurl)) {
+      logPaynowInitiateFailure("invalid poll url");
       return json({ configured: true, code: "invalid_poll_url", error: "PayNow initiation could not be verified." }, 502);
     }
-    const record = await loadPayment(reference);
-    if (record && parsed.pollurl) {
-      record.pollUrl = parsed.pollurl;
-      await savePayment(record);
-    }
+    await savePayment({
+      reference,
+      userId: user.id,
+      email: user.email,
+      amount,
+      currency: "USD",
+      status: "pending",
+      createdAt: Date.now(),
+      pollUrl: parsed.pollurl || undefined,
+    });
     return json({
       configured: true,
       reference,

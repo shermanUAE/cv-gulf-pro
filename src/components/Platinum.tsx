@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
-import { Navigate } from "react-router-dom";
 import { CheckCircle2, Sparkles } from "lucide-react";
 import { PhotoBanner, SiteFooter, SiteHeader } from "./SiteHeader";
+import { ComingSoon } from "./ComingSoon";
 import { useFeatureFlags } from "../lib/feature-flags";
 import { DEFAULT_PLAN_CONFIG } from "../lib/plan-config";
 
@@ -37,7 +37,7 @@ export function Platinum() {
   const [result, setResult] = useState<{ message: string; roundedPosition?: number } | null>(null);
 
   if (!flags.platinumWaitlist) {
-    return <Navigate to="/" replace />;
+    return <ComingSoon title="Platinum" titleAr="بلاتينيوم" />;
   }
 
   function toggleInterest(id: string) {

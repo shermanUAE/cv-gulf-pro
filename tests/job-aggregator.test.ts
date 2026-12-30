@@ -391,7 +391,7 @@ describe("normalisation, dedupe, filters, and cache", () => {
     const left = providerCacheKey("jsearch", normaliseSearchQuery({ role: "  Teacher   Dubai ", country: "uae", emirate: "Dubai", recency: "7d", limit: 10 }));
     const right = providerCacheKey("jsearch", normaliseSearchQuery({ role: "teacher dubai", country: "UAE", emirate: "dubai", jobType: "full-time", limit: 20 }));
     expect(left).toBe(right);
-    expect(left).toContain("cvgulf:jobs:v5:jsearch:");
+    expect(left).toContain("cvgulf:jobs:v6:jsearch:");
     expect(left).toContain("phrase=teacher dubai");
   });
 

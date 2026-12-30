@@ -12,9 +12,16 @@ export const config = {
   matcher: ["/", "/:path*"],
 };
 
-export default function middleware() {
+export default function middleware(request?: Request) {
   const headers = new Headers();
   headers.set("x-middleware-next", "1");
   headers.set("Content-Security-Policy", contentSecurityPolicy(process.env.VERCEL_ENV));
+  try {
+    if (request && new URL(request.url).pathname === "/jobs") {
+      headers.set("Link", "</images/dubai-difc-parallax.webp>; rel=preload; as=image; type=image/webp");
+    }
+  } catch {
+    // Ignore malformed URLs and continue with security headers only.
+  }
   return new Response(null, { headers });
 }
