@@ -7,6 +7,7 @@ import {
   parseSalary,
   sourceLabel,
 } from "./job-normalize.js";
+import { createGulfCareersAdapter } from "./job-gulfcareers.js";
 import { boardNameFromUrl, isIndividualUaePosting, stripTags, uaeMention } from "./job-posting.js";
 import { COUNTRY_META, type AggregatedJob, type JobAdapter, type JobSearchQuery } from "./job-types.js";
 
@@ -111,7 +112,7 @@ export const joobleAdapter: JobAdapter = {
         keywords: query.keywords,
         location: locationFor(query),
         page: 1,
-        ResultOnPage: Math.min(20, Math.max(query.limit, 10)),
+        ResultOnPage: 20,
         companysearch: false,
       }),
       signal,
@@ -335,7 +336,15 @@ export const firecrawlAdapter: JobAdapter = {
   },
 };
 
-export const JOB_ADAPTERS: JobAdapter[] = [linkedInAdapter, firecrawlAdapter, joobleAdapter, jsearchAdapter];
+export const gulfCareersAdapter: JobAdapter = createGulfCareersAdapter(baseJob);
+
+export const JOB_ADAPTERS: JobAdapter[] = [
+  linkedInAdapter,
+  firecrawlAdapter,
+  joobleAdapter,
+  jsearchAdapter,
+  gulfCareersAdapter,
+];
 
 export function configuredAdapters() {
   return JOB_ADAPTERS.filter((adapter) => adapter.configured());

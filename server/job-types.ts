@@ -51,6 +51,8 @@ export type JobSearchQuery = {
   salaryMin: number | null;
   source: string;
   limit: number;
+  page: number;
+  offset: number;
 };
 
 export type JobAdapter = {

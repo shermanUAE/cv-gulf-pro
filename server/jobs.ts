@@ -18,7 +18,9 @@ const SearchInput = z.object({
   jobType: z.string().max(20).default(""),
   salaryMin: z.number().nonnegative().nullable().optional(),
   source: z.string().max(40).default(""),
-  limit: z.number().int().min(1).max(40).default(10),
+  limit: z.number().int().min(1).max(50).default(10),
+  page: z.number().int().min(1).max(100).default(1),
+  offset: z.number().int().min(0).max(500).optional(),
 });
 
 export type LiveJob = {
@@ -57,6 +59,10 @@ export type JobSearchResponse = {
   notice: string;
   cached?: boolean;
   sources?: { id: string; label: string; count: number; status: string; latencyMs: number; error?: string }[];
+  total?: number;
+  page?: number;
+  limit?: number;
+  hasMore?: boolean;
 };
 
 export { isIndividualUaePosting } from "./job-posting.js";
@@ -101,6 +107,8 @@ function parseSearchInput(raw: Record<string, unknown>) {
     salaryMin: raw.salaryMin == null || raw.salaryMin === "" ? null : Number(raw.salaryMin),
     source: raw.source ?? "",
     limit: raw.limit == null || raw.limit === "" ? 10 : Number(raw.limit),
+    page: raw.page == null || raw.page === "" ? 1 : Number(raw.page),
+    offset: raw.offset == null || raw.offset === "" ? undefined : Number(raw.offset),
   });
 }
 
@@ -199,6 +207,8 @@ export async function searchJobsRoute(request: Request): Promise<Response> {
       salaryMin: params.get("salaryMin"),
       source: params.get("source") ?? "",
       limit: params.get("limit"),
+      page: params.get("page"),
+      offset: params.get("offset"),
     });
     if (!parsed.success) {
       return json({ error: "Provide a role to search.", code: "invalid" }, 400);
@@ -293,6 +303,8 @@ export async function searchLiveJobs(
     jobType?: string;
     salaryMin?: number | null;
     source?: string;
+    page?: number;
+    offset?: number;
   } = {},
 ): Promise<JobSearchResponse> {
   const status = platformStatus();
@@ -317,6 +329,8 @@ export async function searchLiveJobs(
     salaryMin: filters.salaryMin ?? null,
     source: filters.source,
     limit,
+    page: filters.page,
+    offset: filters.offset,
   });
   const found = await aggregateJobs(query);
   const jobs = found.jobs.map(toLiveJob);
@@ -327,6 +341,10 @@ export async function searchLiveJobs(
     aiConfigured: status.aiConfigured,
     jobs,
     cached: found.cached,
+    total: found.total,
+    page: found.page,
+    limit: found.limit,
+    hasMore: found.hasMore,
     notice:
       jobs.length > 0
         ? "Live Gulf roles from available job sources."

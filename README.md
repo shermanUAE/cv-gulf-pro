@@ -28,6 +28,7 @@ Copy `.env.example` to `.env` for local development, and set the same variables 
 | `RAPIDAPI_KEY` | For live job search | RapidAPI key for JSearch (`jsearch.p.rapidapi.com`). |
 | `JOBS_CACHE_TTL_SECONDS` | No | Redis/memory cache TTL for job search. Defaults to 10800 (3 hours). |
 | `JOBS_SOURCE_TIMEOUT_MS` | No | Per-source timeout. Defaults to 8000. |
+| `JOBS_GULFCAREERS_ENABLED` | No | Set to `false` to skip the Gulf Careers sitemap adapter without a deploy. Defaults to true. |
 | `JSEARCH_DAILY_CAP` | No | Global JSearch upstream calls per UTC day. Defaults to 6. Cache hits do not count. |
 | `JOOBLE_DAILY_CAP` | No | Global Jooble upstream calls per UTC day. Defaults to 90. Cache hits do not count. |
 | `JOBS_GET_RATE_LIMIT` | No | GET `/api/jobs/search` requests allowed per IP or signed-in user in one window. Defaults to 60. |
@@ -60,7 +61,7 @@ When the merchant account is ready:
 
 ### Job search
 
-`GET` and `POST /api/jobs/search` and `POST /api/jobs/match` run LinkedIn guest search, Firecrawl (`FIRECRAWL_API_KEY`), Jooble (`JOOBLE_API_KEY`), and JSearch (`RAPIDAPI_KEY`) in parallel. LinkedIn needs no key. Missing keys skip that adapter. Each provider's raw results are cached by normalised query and country, so filter changes do not spend another API call. GET search is limited per IP and per signed-in user by `JOBS_GET_RATE_LIMIT` (default 60) over `JOBS_GET_RATE_WINDOW_SECONDS` (default 600). `JSEARCH_DAILY_CAP` (default 6) and `JOOBLE_DAILY_CAP` (default 90) stop further paid upstream calls for the UTC day; capped providers are skipped and free sources still run. Adzuna is unused because its official country list has no Gulf coverage.
+`GET` and `POST /api/jobs/search` and `POST /api/jobs/match` run LinkedIn guest search, Firecrawl (`FIRECRAWL_API_KEY`), Jooble (`JOOBLE_API_KEY`), JSearch (`RAPIDAPI_KEY`), and Gulf Careers in parallel. LinkedIn and Gulf Careers need no key. Missing keys skip that adapter. Gulf Careers reads `https://gulfcareers.com/job-sitemap.xml`, caches the sitemap in Redis for 6 hours, filters job URLs by keyword and location, then fetches up to 5 public job pages for schema.org JobPosting JSON-LD. Set `JOBS_GULFCAREERS_ENABLED=false` to skip it. Edarabia is not fetched directly: its terms at `https://www.edarabia.com/terms-condition/` forbid scraping, crawling, and automated extraction. Jooble may still return Edarabia listings, which are labelled Edarabia. Each provider's raw results are cached by normalised query and country, so filter changes do not spend another API call. After dedupe and filters, results are interleaved round-robin by source so each source that returned jobs can appear on the first page. Search accepts `page` or `offset` and `limit` (default 10, max 50) and returns `total`, `page`, and `hasMore`. Later pages read the cached merged list and do not call upstream again. GET search is limited per IP and per signed-in user by `JOBS_GET_RATE_LIMIT` (default 60) over `JOBS_GET_RATE_WINDOW_SECONDS` (default 600). `JSEARCH_DAILY_CAP` (default 6) and `JOOBLE_DAILY_CAP` (default 90) stop further paid upstream calls for the UTC day; capped providers are skipped and free sources still run. Adzuna is unused because its official country list has no Gulf coverage.
 
 Do not add sample jobs when every source returns nothing.
 

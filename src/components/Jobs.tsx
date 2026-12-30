@@ -25,13 +25,25 @@ type JobCard = {
   visaSponsorship?: true | false | "unknown";
 };
 
-type Search = { mode: "setup" | "live"; jobs: JobCard[]; notice?: string };
+type Search = {
+  mode: "setup" | "live";
+  jobs: JobCard[];
+  notice?: string;
+  total?: number;
+  page?: number;
+  hasMore?: boolean;
+};
 
 const COUNTRIES = ["UAE", "KSA", "Qatar", "Kuwait", "Bahrain", "Oman"] as const;
 const EMIRATES = ["Dubai", "Abu Dhabi", "Sharjah", "Ajman", "Ras Al Khaimah", "Fujairah", "Umm Al Quwain"];
 const RECENCY = ["24h", "3d", "7d", "30d"] as const;
 const JOB_TYPES = ["full-time", "part-time", "contract", "internship", "temporary", "remote"] as const;
-const SOURCES = ["Jooble", "Indeed", "LinkedIn", "Bayt", "GulfTalent", "NaukriGulf", "Glassdoor", "Dubizzle"];
+const SOURCES = ["Jooble", "Indeed", "LinkedIn", "Bayt", "GulfTalent", "NaukriGulf", "Glassdoor", "Dubizzle", "Gulf Careers", "Edarabia"];
+
+function sourceBadgeLabel(source: string, t: ReturnType<typeof useLocale>["t"]) {
+  if (source === "Gulf Careers" || source === "Edarabia") return t(`jobs.badge.${source}`);
+  return source;
+}
 
 export function Jobs() {
   const { t } = useLocale();
@@ -58,27 +70,50 @@ export function Jobs() {
   const [result, setResult] = useState<Search | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const pageSize = 10;
+
+  function searchBody(next: string, page: number) {
+    return {
+      role: next,
+      country,
+      emirate: country === "UAE" ? emirate : country,
+      recency,
+      jobType,
+      source,
+      salaryMin: salaryMin.trim() ? Number(salaryMin) : null,
+      limit: pageSize,
+      page,
+    };
+  }
 
   async function search(next = role) {
     setBusy(true);
     setError(null);
     try {
-      setResult(
-        await postAi<Search>("/api/jobs/search", {
-          role: next,
-          country,
-          emirate: country === "UAE" ? emirate : country,
-          recency,
-          jobType,
-          source,
-          salaryMin: salaryMin.trim() ? Number(salaryMin) : null,
-          limit: 20,
-        }),
-      );
+      setResult(await postAi<Search>("/api/jobs/search", searchBody(next, 1)));
     } catch (caught) {
       setError(publicError(caught));
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function loadMore() {
+    if (!result?.hasMore || loadingMore) return;
+    setLoadingMore(true);
+    setError(null);
+    try {
+      const nextPage = (result.page ?? 1) + 1;
+      const next = await postAi<Search>("/api/jobs/search", searchBody(role, nextPage));
+      setResult({
+        ...next,
+        jobs: [...result.jobs, ...next.jobs],
+      });
+    } catch (caught) {
+      setError(publicError(caught));
+    } finally {
+      setLoadingMore(false);
     }
   }
 
@@ -163,7 +198,7 @@ export function Jobs() {
                 <option value="">{t("jobs.any")}</option>
                 {SOURCES.map((item) => (
                   <option key={item} value={item}>
-                    {item}
+                    {sourceBadgeLabel(item, t)}
                   </option>
                 ))}
               </select>
@@ -177,7 +212,7 @@ export function Jobs() {
           {result?.mode === "live" && result.jobs.length === 0 && <p className="mt-4 text-sm">{result.notice || t("jobs.empty")}</p>}
           {result?.mode === "live" && result.jobs.length > 0 && (
             <p className="mt-4 text-sm text-navy-900/60">
-              {result.jobs.length} {t("jobs.found")}
+              {result.total ?? result.jobs.length} {t("jobs.found")}
             </p>
           )}
           <ul className="mt-4 grid gap-3 md:grid-cols-2">
@@ -197,7 +232,7 @@ export function Jobs() {
                     {job.jobType && <span className="rounded-full bg-white px-2 py-0.5 ring-1 ring-black/5">{job.jobType}</span>}
                     {badges.map((badge) => (
                       <span key={badge} className="rounded-full bg-navy-900 px-2 py-0.5 text-sand-50">
-                        {badge}
+                        {sourceBadgeLabel(badge, t)}
                       </span>
                     ))}
                     {job.visaSponsorship === true && <span className="rounded-full bg-white px-2 py-0.5 ring-1 ring-black/5">{t("jobs.visaYes")}</span>}
@@ -212,6 +247,11 @@ export function Jobs() {
               );
             })}
           </ul>
+          {result?.mode === "live" && result.hasMore && (
+            <Button className="mt-4 h-auto rounded-xl bg-navy-900 px-5 py-3 text-sand-50" disabled={loadingMore} onClick={() => void loadMore()}>
+              {loadingMore ? t("jobs.loadingMore") : t("jobs.loadMore")}
+            </Button>
+          )}
         </section>
         <MemberTools cv={cv ?? null} />
       </div>

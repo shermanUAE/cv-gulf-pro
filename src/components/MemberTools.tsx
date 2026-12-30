@@ -7,7 +7,7 @@ import { memberToolsCopy } from "../lib/ui-copy";
 import { usePlatformStatus } from "../lib/platform-status";
 
 type Job = { title: string; url: string; applyUrl?: string; source: string; sources?: string[]; snippet: string; score: number | null; why: string };
-type JobResponse = { mode: "setup" | "live"; jobs: Job[] };
+type JobResponse = { mode: "setup" | "live"; jobs: Job[]; page?: number; hasMore?: boolean; total?: number };
 
 type AlertResponse = { mode?: string; saved?: boolean; record?: { phone?: string } };
 type SavedAlert = { phone: string; roles: string; emirate: string; frequency: "daily" | "weekly"; savedAt: number; mode: string };
@@ -199,30 +199,51 @@ export function WhatsAppJobAlerts({ defaultRole = "" }: { defaultRole?: string }
 }
 
 export function MemberTools({ cv }: { cv: CV | null }) {
-  const copy = memberToolsCopy(useLocale().locale);
+  const { locale, t } = useLocale();
+  const copy = memberToolsCopy(locale);
   const [jobs, setJobs] = useState<JobResponse | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+
+  function matchBody(page: number) {
+    return {
+      role: cv?.targetRole || cv?.headline || "professional",
+      emirate: "United Arab Emirates",
+      summary: cv?.summary,
+      skills: cv?.skills,
+      headline: cv?.headline,
+      language: cv?.cvLanguage,
+      limit: 10,
+      page,
+    };
+  }
 
   async function find() {
     if (!cv) return;
     setBusy(true);
     setNote(null);
     try {
-      const result = await postAi<JobResponse>("/api/jobs/match", {
-        role: cv.targetRole || cv.headline || "professional",
-        emirate: "United Arab Emirates",
-        summary: cv.summary,
-        skills: cv.skills,
-        headline: cv.headline,
-        language: cv.cvLanguage,
-      });
+      const result = await postAi<JobResponse>("/api/jobs/match", matchBody(1));
       setJobs(result);
       setNote(result.mode === "setup" ? copy.setup : result.jobs.length ? copy.found : copy.none);
     } catch (caught) {
       setNote(publicError(caught));
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function loadMore() {
+    if (!cv || !jobs?.hasMore || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const next = await postAi<JobResponse>("/api/jobs/match", matchBody((jobs.page ?? 1) + 1));
+      setJobs({ ...next, jobs: [...jobs.jobs, ...next.jobs] });
+    } catch (caught) {
+      setNote(publicError(caught));
+    } finally {
+      setLoadingMore(false);
     }
   }
 
@@ -241,7 +262,7 @@ export function MemberTools({ cv }: { cv: CV | null }) {
                   <a href={job.applyUrl || job.url} target="_blank" rel="noopener noreferrer" className="font-semibold text-navy-900">{job.title}</a>
                   <div className="mt-1 flex flex-wrap gap-1.5 text-xs text-navy-900/50">
                     {(job.sources?.length ? job.sources : [job.source]).map((badge) => (
-                      <span key={badge} className="rounded-full bg-navy-900 px-2 py-0.5 text-sand-50">{badge}</span>
+                      <span key={badge} className="rounded-full bg-navy-900 px-2 py-0.5 text-sand-50">{badge === "Gulf Careers" || badge === "Edarabia" ? t(`jobs.badge.${badge}`) : badge}</span>
                     ))}
                     {job.score != null ? <span>{job.score}%{copy.match}</span> : null}
                   </div>
@@ -249,6 +270,11 @@ export function MemberTools({ cv }: { cv: CV | null }) {
                 </li>
               ))}
             </ul>
+            {jobs?.hasMore && (
+              <button type="button" className="mt-3 rounded-xl bg-navy-900 px-4 py-2 text-sm font-semibold text-sand-50" disabled={loadingMore} onClick={() => void loadMore()}>
+                {loadingMore ? t("jobs.loadingMore") : t("jobs.loadMore")}
+              </button>
+            )}
           </>
         ) : (
           <>

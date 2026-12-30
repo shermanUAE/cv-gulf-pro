@@ -30,8 +30,9 @@
 ## 6. Job search daily caps
 1. Set `JSEARCH_DAILY_CAP` (default `6`) so the RapidAPI free tier of 200 requests a month is not exhausted by public searches.
 2. Set `JOOBLE_DAILY_CAP` (default `90`) to stay under Jooble's free daily allowance.
-3. These caps count only real upstream calls. Cache hits and the free LinkedIn and Firecrawl sources are not counted. When a cap is reached, that provider is skipped with status `capped`.
+3. These caps count only real upstream calls. Cache hits and the free LinkedIn, Firecrawl, and Gulf Careers sources are not counted. When a cap is reached, that provider is skipped with status `capped`.
 4. Set `JOBS_GET_RATE_LIMIT` (default `60`) and `JOBS_GET_RATE_WINDOW_SECONDS` (default `600`) to cap GET `/api/jobs/search` per IP and per signed-in user.
+5. Set `JOBS_GULFCAREERS_ENABLED=false` to disable the Gulf Careers adapter without a deploy. Edarabia is not integrated as a direct source because its terms forbid automated extraction.
 
 ## 7. AI Provider Auto-Recharge & Spend Limits (Owner Action)
 1. On your AI provider's billing page, enable **Auto-Recharge** on your business card so the balance tops up automatically before hitting zero.
