@@ -8,6 +8,7 @@ export function platformStatus() {
     ok: true as const,
     aiConfigured: Boolean(process.env.XAI_API_KEY?.trim()),
     firecrawlConfigured: Boolean(process.env.FIRECRAWL_API_KEY?.trim()),
+    jobsConfigured: true,
     paynowConfigured: Boolean(
       process.env.PAYNOW_INTEGRATION_ID?.trim() &&
         process.env.PAYNOW_INTEGRATION_KEY?.trim() &&

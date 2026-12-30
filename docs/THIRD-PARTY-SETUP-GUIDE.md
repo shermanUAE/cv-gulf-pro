@@ -27,6 +27,12 @@
 1. Verify `cvgulfpro.com` DNS records (SPF, DKIM) in [resend.com](https://resend.com).
 2. Set `RESEND_API_KEY`, `RESEND_FROM_EMAIL=support@cvgulfpro.com`, and `OWNER_ALERT_EMAIL` in Vercel.
 
-## 6. AI Provider Auto-Recharge & Spend Limits (Owner Action)
+## 6. Job search daily caps
+1. Set `JSEARCH_DAILY_CAP` (default `6`) so the RapidAPI free tier of 200 requests a month is not exhausted by public searches.
+2. Set `JOOBLE_DAILY_CAP` (default `90`) to stay under Jooble's free daily allowance.
+3. These caps count only real upstream calls. Cache hits and the free LinkedIn and Firecrawl sources are not counted. When a cap is reached, that provider is skipped with status `capped`.
+4. Set `JOBS_GET_RATE_LIMIT` (default `60`) and `JOBS_GET_RATE_WINDOW_SECONDS` (default `600`) to cap GET `/api/jobs/search` per IP and per signed-in user.
+
+## 7. AI Provider Auto-Recharge & Spend Limits (Owner Action)
 1. On your AI provider's billing page, enable **Auto-Recharge** on your business card so the balance tops up automatically before hitting zero.
 2. Set a **Monthly Spend Limit** above expected traffic and mirror that AED figure in `AI_PROVIDER_MONTHLY_LIMIT_AED` so CV Gulf Pro emails you at 80% monthly spend.

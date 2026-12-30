@@ -10,6 +10,7 @@ import { deleteSavedCv, deleteVideo, listSavedCvs, readVideo, saveVideo, savedCv
 import { useAuth } from "../lib/session";
 import { useLocale } from "../lib/i18n";
 import { dashboardCopy } from "../lib/ui-copy";
+import { MemberTools } from "./MemberTools";
 
 export function Dashboard() {
   const auth = useAuth();
@@ -184,6 +185,7 @@ function MemberStudio() {
             ))}
           </div>
         </section>
+        <MemberTools cv={rows[0]?.cv ?? null} />
         <VideoStudio email={email} video={video} onChange={setVideo} />
       </div>
       <MembershipModal open={payOpen} user={auth.user} busy={payBusy} error={payError} onClose={() => setPayOpen(false)} onSubmit={(input) => void confirmAccess(input)} />

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { postAi } from "../lib/ai-client";
 import { publicError } from "../lib/public-error";
 import { inferSalary } from "../lib/salary-benchmarks";
+import { useLocale } from "../lib/i18n";
 
 type Job = {
   title: string;
@@ -10,7 +11,9 @@ type Job = {
   salary: string;
   workMode: string;
   url: string;
+  applyUrl?: string;
   source: string;
+  sources?: string[];
   requirements: string;
 };
 
@@ -21,6 +24,7 @@ function money(value: number) {
 }
 
 export function MarketScan() {
+  const { t } = useLocale();
   const [text, setText] = useState("");
   const [jobs, setJobs] = useState<Job[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
@@ -32,9 +36,9 @@ export function MarketScan() {
     setBusy(true);
     setError(null);
     try {
-      const result = await postAi<Search>("/api/jobs/search", { role: text, emirate: "United Arab Emirates" });
+      const result = await postAi<Search>("/api/jobs/search", { role: text, country: "UAE", emirate: "United Arab Emirates", limit: 10 });
       setJobs(result.jobs ?? []);
-      setNotice(result.mode === "setup" ? "Live UAE jobs are not available yet. The salary ranges below are planning figures, not scraped offers." : result.notice || (result.jobs.length ? "Individual UAE postings for this search." : "No individual postings were returned."));
+      setNotice(result.mode === "setup" ? t("jobs.scanSetup") : result.notice || (result.jobs.length ? t("jobs.found") : t("jobs.empty")));
     } catch (caught) {
       setJobs([]);
       setError(publicError(caught));
@@ -65,9 +69,9 @@ export function MarketScan() {
       )}
       <ul className="mt-6 grid gap-3">
         {jobs.map((job) => (
-          <li key={job.url} className="rounded-xl bg-sand-50 p-4">
-            <a className="font-semibold text-navy-900" href={job.url}>{job.title}</a>
-            <div className="text-xs text-navy-900/55">{[job.company, job.emirate, job.workMode, job.salary, job.source].filter(Boolean).join(" · ")}</div>
+          <li key={job.applyUrl || job.url} className="rounded-xl bg-sand-50 p-4">
+            <a className="font-semibold text-navy-900" href={job.applyUrl || job.url} target="_blank" rel="noopener noreferrer">{job.title}</a>
+            <div className="text-xs text-navy-900/55">{[job.company, job.emirate, job.workMode, job.salary, ...(job.sources?.length ? job.sources : [job.source])].filter(Boolean).join(" · ")}</div>
             {job.requirements && <p className="mb-0 mt-2 text-sm">{job.requirements}</p>}
           </li>
         ))}

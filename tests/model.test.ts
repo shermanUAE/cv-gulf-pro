@@ -135,7 +135,9 @@ describe("API routes", () => {
 
   test("job search does not invent listings when Firecrawl is unset", async () => {
     const previous = process.env.FIRECRAWL_API_KEY;
+    const originalFetch = globalThis.fetch;
     delete process.env.FIRECRAWL_API_KEY;
+    globalThis.fetch = (async () => new Response("", { status: 200 })) as typeof fetch;
     try {
       const response = await route(
         new Request("http://local/api/jobs/search", {
@@ -146,9 +148,9 @@ describe("API routes", () => {
       );
       const body = (await response.json()) as { mode: string; firecrawlConfigured: boolean; jobs: unknown[] };
       expect(body.firecrawlConfigured).toBe(false);
-      expect(body.mode).toBe("setup");
       expect(body.jobs).toEqual([]);
     } finally {
+      globalThis.fetch = originalFetch;
       if (previous) process.env.FIRECRAWL_API_KEY = previous;
     }
   });
