@@ -51,6 +51,8 @@
       .jobs-lcp-banner .inner { position: relative; max-width: 72rem; margin: 0 auto; padding: 4rem 1.5rem; }
       .jobs-lcp-banner .jobs-lcp-title { margin: 0; min-height: 2.6rem; font-size: 2.25rem; font-weight: 500; line-height: 1.15; font-family: Newsreader, "IBM Plex Sans Arabic", ui-serif, Georgia, serif; }
       .jobs-lcp-banner p { margin: 1rem 0 0; min-height: 3rem; max-width: 42rem; color: rgba(251, 250, 247, 0.8); }
+      #jobs-lcp-shell .jobs-lcp-title, #jobs-lcp-shell p { visibility: hidden; }
+      #jobs-lcp-shell.fonts-ready .jobs-lcp-title, #jobs-lcp-shell.fonts-ready p { visibility: visible; }
       @media (min-width: 1024px) { .jobs-lcp-banner .jobs-lcp-title { min-height: 3.45rem; font-size: 3rem; } }
       html[dir="rtl"] .jobs-lcp-banner .jobs-lcp-title,
       html[dir="rtl"] .jobs-lcp-banner p { font-family: "IBM Plex Sans Arabic", Newsreader, ui-sans-serif, system-ui, sans-serif; }
@@ -82,6 +84,9 @@
         document.body.insertBefore(shell, document.body.firstChild);
         document.getElementById("jobs-lcp-title").textContent = locale === "ar" ? "وظائف الخليج المباشرة" : "Live Gulf Jobs";
         document.getElementById("jobs-lcp-lede").textContent = locale === "ar" ? "ابحث في الوظائف المباشرة عبر الخليج وافتح الإعلان الأصلي للتقديم." : "Search live openings across the Gulf and open the original listing to apply.";
+        var reveal = function () { shell.classList.add("fonts-ready"); };
+        if (document.fonts && document.fonts.ready) document.fonts.ready.then(reveal);
+        else reveal();
       })();
     </script>
     <script type="module" src="/src/main.tsx"></script>
