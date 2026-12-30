@@ -131,7 +131,9 @@ export function Jobs() {
   return (
     <div className="min-h-screen bg-sand-50 text-navy-900">
       <SiteHeader />
-      <PhotoBanner image="/images/dubai-difc-parallax.webp" title={t("jobs.pageTitle")} lede={t("jobs.pageLede")} priority />
+      <div className="jobs-page-banner">
+        <PhotoBanner image="/images/dubai-difc-parallax.webp" title={t("jobs.pageTitle")} lede={t("jobs.pageLede")} priority />
+      </div>
       <div className="mx-auto grid max-w-6xl gap-8 px-6 py-10">
         <section className="rounded-2xl bg-white p-6 ring-1 ring-black/5">
           <div className="mb-4 flex flex-wrap gap-2">
