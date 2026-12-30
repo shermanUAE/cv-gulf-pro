@@ -9,10 +9,12 @@
       content="Build a recruiter-ready UAE CV in English or Arabic, search live UAE jobs, benchmark 25-sector salaries, and practise live mock interviews — 49 AED once-off Lifetime Access."
     />
     <link rel="canonical" href="https://www.cvgulfpro.com/" />
-    <link rel="preload" as="image" href="/images/hero-slider/01-emirates-palace-480.avif" type="image/avif" fetchpriority="high" imagesrcset="/images/hero-slider/01-emirates-palace-480.avif 480w, /images/hero-slider/01-emirates-palace-640.avif 640w" imagesizes="100vw" />
+    <link id="home-hero-preload" rel="preload" as="image" href="/images/hero-slider/01-emirates-palace-480.avif" type="image/avif" fetchpriority="high" imagesrcset="/images/hero-slider/01-emirates-palace-480.avif 480w, /images/hero-slider/01-emirates-palace-640.avif 640w" imagesizes="100vw" />
     <script>
       (function () {
         if (location.pathname !== "/jobs") return;
+        var home = document.getElementById("home-hero-preload");
+        if (home) home.remove();
         var link = document.createElement("link");
         link.rel = "preload";
         link.as = "image";
@@ -59,17 +61,6 @@
     </style>
   </head>
   <body>
-    <div id="jobs-lcp-shell" hidden aria-hidden="true">
-      <div class="jobs-lcp-nav"></div>
-      <header class="jobs-lcp-banner">
-        <img src="/images/dubai-difc-parallax.webp" alt="" width="1600" height="900" fetchpriority="high" decoding="sync">
-        <div class="shade"></div>
-        <div class="inner">
-          <h1 id="jobs-lcp-title">Live Gulf Jobs</h1>
-          <p id="jobs-lcp-lede">Search live openings across the Gulf and open the original listing to apply.</p>
-        </div>
-      </header>
-    </div>
     <div id="root"></div>
     <script>
       (function () {
@@ -82,12 +73,19 @@
         } catch (e) {}
         document.documentElement.lang = locale;
         document.documentElement.dir = locale === "ar" ? "rtl" : "ltr";
-        var title = document.getElementById("jobs-lcp-title");
-        var lede = document.getElementById("jobs-lcp-lede");
-        if (title) title.textContent = locale === "ar" ? "وظائف الخليج المباشرة" : "Live Gulf Jobs";
-        if (lede) lede.textContent = locale === "ar" ? "ابحث في الوظائف المباشرة عبر الخليج وافتح الإعلان الأصلي للتقديم." : "Search live openings across the Gulf and open the original listing to apply.";
-        var shell = document.getElementById("jobs-lcp-shell");
-        if (shell) shell.hidden = false;
+        var shell = document.createElement("div");
+        shell.id = "jobs-lcp-shell";
+        shell.setAttribute("aria-hidden", "true");
+        shell.innerHTML =
+          '<div class="jobs-lcp-nav"></div>' +
+          '<header class="jobs-lcp-banner">' +
+          '<img src="/images/dubai-difc-parallax.webp" alt="" width="1600" height="900" fetchpriority="high" decoding="sync">' +
+          '<div class="shade"></div>' +
+          '<div class="inner"><h1 id="jobs-lcp-title"></h1><p id="jobs-lcp-lede"></p></div>' +
+          "</header>";
+        document.body.insertBefore(shell, document.body.firstChild);
+        document.getElementById("jobs-lcp-title").textContent = locale === "ar" ? "وظائف الخليج المباشرة" : "Live Gulf Jobs";
+        document.getElementById("jobs-lcp-lede").textContent = locale === "ar" ? "ابحث في الوظائف المباشرة عبر الخليج وافتح الإعلان الأصلي للتقديم." : "Search live openings across the Gulf and open the original listing to apply.";
       })();
     </script>
     <script type="module" src="/src/main.tsx"></script>
