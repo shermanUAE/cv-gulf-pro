@@ -596,7 +596,6 @@ export async function addonInitiateRoute(request: Request): Promise<Response> {
     status: "pending",
     createdAt: Date.now(),
   };
-  await saveAddonOrder(order);
 
   const integrationId = process.env.PAYNOW_INTEGRATION_ID?.trim();
   const integrationKey = process.env.PAYNOW_INTEGRATION_KEY?.trim();
@@ -612,6 +611,7 @@ export async function addonInitiateRoute(request: Request): Promise<Response> {
     paymentProviderConfigured: configured,
   };
   if (!configured || !integrationId || !integrationKey) {
+    await saveAddonOrder(order);
     return json({
       ...base,
       redirectUrl: null,
@@ -645,7 +645,9 @@ export async function addonInitiateRoute(request: Request): Promise<Response> {
     });
     const parsedResponse = Object.fromEntries(new URLSearchParams(await response.text()).entries());
     if (parsedResponse.status?.toLowerCase() !== "ok" || !parsedResponse.browserurl) {
-      return json({ ...base, ok: false, redirectUrl: null, error: "Could not start PayNow checkout. Please try again or contact support@cvgulfpro.com." }, 502);
+      const detail = String(parsedResponse.error || parsedResponse.status || "non-ok");
+      console.error("[paynow] addon initiate failed:", detail.replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, "[redacted-email]").slice(0, 300));
+      return json({ ...base, ok: false, redirectUrl: null, error: "Payment could not be started. Please try again or contact support@cvgulfpro.com." }, 502);
     }
     if (!verifyPaynowFieldsHash(parsedResponse, integrationKey)) {
       return json({ ...base, ok: false, redirectUrl: null, error: "PayNow initiation could not be verified.", code: "invalid_initiation_hash" }, 502);
@@ -653,10 +655,8 @@ export async function addonInitiateRoute(request: Request): Promise<Response> {
     if (parsedResponse.pollurl && !isPaynowPollUrl(parsedResponse.pollurl)) {
       return json({ ...base, ok: false, redirectUrl: null, error: "PayNow initiation could not be verified.", code: "invalid_poll_url" }, 502);
     }
-    if (parsedResponse.pollurl) {
-      order.pollUrl = parsedResponse.pollurl;
-      await saveAddonOrder(order);
-    }
+    if (parsedResponse.pollurl) order.pollUrl = parsedResponse.pollurl;
+    await saveAddonOrder(order);
     return json({
       ...base,
       redirectUrl: parsedResponse.browserurl,

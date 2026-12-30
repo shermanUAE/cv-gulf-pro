@@ -64,8 +64,8 @@ export function Terms() {
             <h3 className="font-display text-lg font-medium text-navy-900">{copy.s6Title}</h3>
             <p className="mt-1">{copy.s6Body}</p>
           </div>
-          <div className="rounded-xl border border-amber-500/40 bg-amber-50 p-4 text-xs text-amber-950">
-            <h3 className="font-semibold">{copy.s7Title}</h3>
+          <div>
+            <h3 className="font-display text-lg font-medium text-navy-900">{copy.s7Title}</h3>
             <p className="mt-1">{copy.s7Body}</p>
           </div>
         </section>

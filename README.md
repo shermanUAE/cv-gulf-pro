@@ -53,11 +53,10 @@ The download dialog already explains that Paynow setup is pending and offers **P
 When the merchant account is ready:
 
 1. Set `PAYNOW_INTEGRATION_ID`, `PAYNOW_INTEGRATION_KEY`, `PAYNOW_RETURN_URL`, and `PAYNOW_RESULT_URL` on Vercel.
-2. Open `server/paynow.ts` and complete the TODOs: hash the initiate request with the integration key, POST it to Paynow, and return `redirectUrl` only from Paynow's response.
-3. Implement the result URL so it checks the hash and accepts `Paid` only. Do not unlock from the browser return URL alone.
-4. Keep the demo button labelled as a preview even after Paynow is live, or remove it once real checkout is verified.
+2. Membership checkout uses `POST /api/payments/paynow/initiate` and the verified PayNow webhook. Do not unlock from the browser return URL alone.
+3. Keep any demo unlock labelled as a preview even after PayNow is live, or remove it once real checkout is verified.
 
-`POST /api/checkout/create-session` currently returns `mode: "demo"` and `redirectUrl: null` until that work is done. `GET /api/checkout/verify` does not mark a session paid.
+`POST /api/checkout/create-session` is retired. `GET /api/checkout/verify` does not mark a session paid.
 
 ### Job search
 
@@ -90,7 +89,7 @@ Do not add sample jobs when every source returns nothing.
 - `POST /api/cv/match` — ATS-style match against a pasted job description
 - `POST /api/cv/parse` — structure pasted text or an uploaded `.txt`, `.pdf`, or `.docx`
 - `POST /api/cv/cover-letter` — draft a cover letter from a job description (free; no Paynow step)
-- `POST /api/checkout/create-session` — Paynow stub; demo mode until credentials and the TODOs in `server/paynow.ts` are done
+- `POST /api/checkout/create-session` — retired; use PayNow membership checkout
 - `GET /api/checkout/verify` — does not unlock until a verified Paynow result exists
 - `POST /api/jobs/search` and `POST /api/jobs/match` — multi-source job search, empty setup state without a job API key
 - `POST /api/alerts/whatsapp` and `DELETE /api/alerts/whatsapp` — Meta WhatsApp alerts, demo mode without keys

@@ -27,12 +27,61 @@ const OverstayGuide = lazy(() => import("./components/OverstayGuide").then((mod)
 const Platinum = lazy(() => import("./components/Platinum").then((mod) => ({ default: mod.Platinum })));
 const Terms = lazy(() => import("./components/Terms").then((mod) => ({ default: mod.Terms })));
 
+const ROUTE_TITLES: Record<string, { en: string; ar: string }> = {
+  "/": { en: "CV Gulf Pro — UAE CV Builder, Live Jobs & Career Platform", ar: "سي في جلف برو — منشئ السيرة والوظائف المباشرة" },
+  "/builder": { en: "CV Builder | CV Gulf Pro", ar: "منشئ السيرة | سي في جلف برو" },
+  "/cover-letter": { en: "Cover Letter | CV Gulf Pro", ar: "رسالة التغطية | سي في جلف برو" },
+  "/resignation-letter": { en: "Resignation Letter | CV Gulf Pro", ar: "رسالة الاستقالة | سي في جلف برو" },
+  "/insights": { en: "Salary Guide | CV Gulf Pro", ar: "دليل الرواتب | سي في جلف برو" },
+  "/salary-guide": { en: "Salary Guide | CV Gulf Pro", ar: "دليل الرواتب | سي في جلف برو" },
+  "/faq": { en: "FAQ | CV Gulf Pro", ar: "الأسئلة الشائعة | سي في جلف برو" },
+  "/jobs": { en: "Live Gulf Jobs | CV Gulf Pro", ar: "وظائف الخليج المباشرة | سي في جلف برو" },
+  "/support": { en: "Support | CV Gulf Pro", ar: "الدعم | سي في جلف برو" },
+  "/uae-guide": { en: "UAE Relocation Guide | CV Gulf Pro", ar: "دليل الانتقال إلى الإمارات | سي في جلف برو" },
+  "/dashboard": { en: "Dashboard | CV Gulf Pro", ar: "لوحة التحكم | سي في جلف برو" },
+  "/toolkit": { en: "Free Job Toolkit | CV Gulf Pro", ar: "حقيبة البحث المجانية | سي في جلف برو" },
+  "/applications": { en: "My Applications | CV Gulf Pro", ar: "طلباتي | سي في جلف برو" },
+  "/mock-interview": { en: "Mock Interview | CV Gulf Pro", ar: "مقابلة تجريبية | سي في جلف برو" },
+  "/auth": { en: "Sign in | CV Gulf Pro", ar: "تسجيل الدخول | سي في جلف برو" },
+  "/login": { en: "Log in | CV Gulf Pro", ar: "تسجيل الدخول | سي في جلف برو" },
+  "/signup": { en: "Sign up | CV Gulf Pro", ar: "إنشاء حساب | سي في جلف برو" },
+  "/uae-overstay-fines": { en: "UAE Overstay Fines | CV Gulf Pro", ar: "غرامات تجاوز الإقامة | سي في جلف برو" },
+  "/platinum": { en: "Platinum | CV Gulf Pro", ar: "بلاتينيوم | سي في جلف برو" },
+  "/terms": { en: "Terms & Fair Use | CV Gulf Pro", ar: "الشروط والاستخدام العادل | سي في جلف برو" },
+  "/privacy": { en: "Privacy Policy | CV Gulf Pro", ar: "سياسة الخصوصية | سي في جلف برو" },
+  "/refund": { en: "Refund Policy | CV Gulf Pro", ar: "سياسة الاسترداد | سي في جلف برو" },
+  "/admin": { en: "Admin | CV Gulf Pro", ar: "الإدارة | سي في جلف برو" },
+};
+
 function ScrollToTop() {
   const { pathname } = useLocation();
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [pathname]);
   return null;
+}
+
+function DocumentTitle() {
+  const { pathname } = useLocation();
+  const { locale } = useLocale();
+  useEffect(() => {
+    const titles = ROUTE_TITLES[pathname] ?? { en: "Page not found | CV Gulf Pro", ar: "الصفحة غير موجودة | سي في جلف برو" };
+    document.title = locale === "ar" ? titles.ar : titles.en;
+  }, [pathname, locale]);
+  return null;
+}
+
+function RouteFallback() {
+  return (
+    <div className="min-h-screen bg-sand-50" aria-busy="true">
+      <div className="h-16 border-b border-border bg-background" />
+      <div className="h-56 animate-pulse bg-navy-950/90" />
+      <div className="mx-auto mt-8 max-w-6xl space-y-3 px-6">
+        <div className="h-8 w-2/3 animate-pulse rounded bg-sand-200" />
+        <div className="h-24 animate-pulse rounded-2xl bg-white" />
+      </div>
+    </div>
+  );
 }
 
 function ToastHost() {
@@ -47,9 +96,10 @@ export function App() {
       <AuthProvider>
       <BrowserRouter>
         <ScrollToTop />
+        <DocumentTitle />
         <TermsBanner />
         <TurnstileField />
-        <Suspense fallback={<div className="min-h-screen bg-sand-50" />}>
+        <Suspense fallback={<RouteFallback />}>
         <Routes>
           <Route path="/" element={<Landing />} />
           <Route path="/builder" element={<Builder />} />

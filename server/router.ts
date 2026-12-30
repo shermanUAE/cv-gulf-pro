@@ -79,7 +79,12 @@ export async function route(request: Request) {
   }
   if (pathname === "/api/cv/parse") {
     const { parseRoute } = await import("./parse-route.js");
-    return parseRoute(request);
+    return withAiGuard(
+      request,
+      parseRoute,
+      { requireAuth: true, alwaysRequireAuth: true, requireTurnstile: true, resource: "cv", aiBucket: "cv_cover", checkAiBreaker: true, rateLimit: { purpose: "ai_minute", limit: 10, windowSeconds: 60, failClosed: true } },
+      pathname,
+    );
   }
   if (pathname === "/api/flags") {
     const { flagsRoute } = await import("./feature-flags.js");
@@ -162,7 +167,12 @@ export async function route(request: Request) {
   }
   if (pathname === "/api/cv/resignation") {
     const { resignationRoute } = await import("./resignation.js");
-    return resignationRoute(request);
+    return withAiGuard(
+      request,
+      resignationRoute,
+      { requireAuth: true, alwaysRequireAuth: true, requireTurnstile: true, checkAiBreaker: true, rateLimit: { purpose: "ai_minute", limit: 10, windowSeconds: 60, failClosed: true } },
+      pathname,
+    );
   }
   if (pathname === "/api/cv/benchmarks") {
     const { benchmarksRoute } = await import("./benchmarks.js");

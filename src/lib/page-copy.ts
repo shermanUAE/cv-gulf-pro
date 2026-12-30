@@ -133,8 +133,8 @@ export function faqCopy(locale: Locale, whatsappConfigured = false) {
       : { q: "How do WhatsApp job alerts work?", a: "WhatsApp job alerts are coming soon. No message is sent until the service is switched on." };
   const refundFaq =
     locale === "ar"
-      ? { q: "هل يمكنني استرداد المبلغ؟", a: "نعم. ضمان استرداد لمدة ١٤ يومًا دون طرح أسئلة. التفاصيل في صفحة الاسترداد، وهي مسودة بانتظار موافقة المالك." }
-      : { q: "Can I get a refund?", a: "Yes. There is a 14-day money-back guarantee, no questions asked. See the Refund page. That page is a draft awaiting owner approval." };
+      ? { q: "هل يمكنني استرداد المبلغ؟", a: "نعم. ضمان استرداد لمدة ١٤ يومًا دون طرح أسئلة. التفاصيل في صفحة الاسترداد." }
+      : { q: "Can I get a refund?", a: "Yes. There is a 14-day money-back guarantee, no questions asked. See the Refund page." };
   if (locale === "ar") {
     return {
       eyebrow: "الأسئلة الشائعة",
@@ -208,8 +208,8 @@ export function termsCopy(locale: Locale, c: PlanConfig = DEFAULT_PLAN_CONFIG) {
       s5Body: `تُجرى المقابلات التجريبية بواسطة محاور يعمل بالذكاء الاصطناعي، ولا تُسجَّل ولا تُحفظ كصوت أو فيديو. تحصل على بطاقة تقييم بعد الجلسة. يمكن إرسال الأسئلة عن الجلسة إلى ${SUPPORT_EMAIL}.`,
       s6Title: "٦. قائمة انتظار بلاتينيوم لكبار الشخصيات",
       s6Body: "التسجيل في قائمة انتظار بلاتينيوم لكبار الشخصيات تعبير عن الاهتمام فقط. لا ينشئ التزامًا ملزمًا، ولا يضمن مقعدًا في الدفعة أو السعر النهائي، ولا يتطلب دفعًا عند التسجيل.",
-      s7Title: "٧. القانون الحاكم وتسوية النزاعات (بانتظار المراجعة القانونية في الإمارات)",
-      s7Body: "إشعار مؤقت: صياغة القانون الحاكم والاختصاص القضائي في الإمارات وتسوية نزاعات المستهلك معلّمة للمراجعة والاستكمال من محامٍ مؤهل في الإمارات قبل الإطلاق التجاري. هذا البند المسودة ليس مشورة قانونية نهائية.",
+      s7Title: "٧. تسوية النزاعات",
+      s7Body: `إذا نشأ نزاع، تواصل أولًا مع سي في جلف برو عبر ${SUPPORT_EMAIL}. يحاول الطرفان بحسن نية حل النزاع خلال ٣٠ يومًا. لا يحد أي بند في هذه الشروط من أي حقوق إلزامية لحماية المستهلك تتمتع بها بموجب قوانين بلد إقامتك.`,
     };
   }
   return {
@@ -237,8 +237,8 @@ export function termsCopy(locale: Locale, c: PlanConfig = DEFAULT_PLAN_CONFIG) {
     s5Body: `Mock interviews are conducted by an AI interviewer and are not recorded or stored as audio or video. You receive a scorecard after the session. Questions about a session can be sent to ${SUPPORT_EMAIL}.`,
     s6Title: "6. Platinum VIP Waiting List",
     s6Body: "Registering on the Platinum VIP waiting list is an expression of interest only. It creates no binding obligation, does not guarantee a cohort place or final price, and requires no payment at registration.",
-    s7Title: "7. Governing Law & Dispute Resolution (Pending UAE Legal Review)",
-    s7Body: "Placeholder notice: Governing law, UAE jurisdiction, and consumer dispute resolution wording are flagged for review and finalisation by a UAE-qualified lawyer prior to commercial launch. This draft clause is not final legal advice.",
+    s7Title: "7. Dispute Resolution",
+    s7Body: `If a dispute arises, contact CV Gulf Pro first at ${SUPPORT_EMAIL}. Both sides will try in good faith to resolve the dispute within 30 days. Nothing in these Terms limits any mandatory consumer-protection rights you have under the laws of your country of residence.`,
   };
 }
 

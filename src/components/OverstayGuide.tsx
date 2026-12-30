@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Navigate } from "react-router-dom";
 import { AlertTriangle, CheckCircle2, ExternalLink, ShieldAlert } from "lucide-react";
 import { PhotoBanner, SiteFooter, SiteHeader } from "./SiteHeader";
+import { ComingSoon } from "./ComingSoon";
 import { useFeatureFlags } from "../lib/feature-flags";
 
 interface GuideFact {
@@ -79,7 +79,7 @@ export function OverstayGuide() {
   }, [flags.overstayGuide]);
 
   if (!flags.overstayGuide) {
-    return <Navigate to="/" replace />;
+    return <ComingSoon title="UAE Overstay Fines" titleAr="غرامات تجاوز الإقامة في الإمارات" />;
   }
 
   async function handleAsk(e: FormEvent) {

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { readSessionUser } from "./auth.js";
+import { readCurrentUser } from "./auth.js";
 import { json } from "./http.js";
 
 const Body = z.object({
@@ -23,7 +23,7 @@ const eventSignal = /event|meetup|summit|conference|forum|networking|expo|worksh
 
 export async function networkingEventsRoute(request: Request) {
   if (request.method !== "POST") return json({ error: "Method not allowed", code: "method" }, 405);
-  const session = readSessionUser(request);
+  const session = await readCurrentUser(request);
   if (!session) return json({ error: "Sign in for free to search networking events.", code: "unauthorized" }, 401);
   let body: unknown;
   try {

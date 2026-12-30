@@ -13,6 +13,7 @@ export type SourceSummary = {
   status: SourceStatus;
   latencyMs: number;
   error?: string;
+  reason?: string;
 };
 
 export type AggregatorResult = {
@@ -306,7 +307,8 @@ function logSource(summary: SourceSummary, phrase: string) {
       count: summary.count,
       latencyMs: summary.latencyMs,
       status: summary.status,
-      error: summary.error ?? null,
+      error: summary.status === "error" ? summary.error ?? null : null,
+      reason: summary.reason ?? null,
       phrase: phrase.slice(0, 120),
     }),
   );
@@ -417,15 +419,16 @@ async function loadProvider(adapter: JobAdapter, query: JobSearchQuery): Promise
       };
     } catch (error) {
       const message = error instanceof Error ? error.message : "error";
+      const skipped = message === "not_covered" || Boolean(error && typeof error === "object" && "skip" in error && (error as { skip?: boolean }).skip);
       return {
         jobs: [],
         summary: {
           id: adapter.id,
           label: adapter.label,
           count: 0,
-          status: "error",
+          status: skipped ? "skipped" : "error",
           latencyMs: Date.now() - started,
-          error: message.slice(0, 80),
+          ...(skipped ? { reason: "not_covered" } : { error: message.slice(0, 80) }),
         },
       };
     }

@@ -240,12 +240,14 @@ describe("Audit findings", () => {
     delete process.env.FF_USAGE_LIMITS;
   });
 
-  it("marks privacy and refund pages as drafts and documents the 14-day guarantee", () => {
+  it("publishes privacy and refund pages without a draft banner and documents the 14-day guarantee", () => {
     const privacy = readFileSync(new URL("../src/components/LegalPages.tsx", import.meta.url), "utf8");
+    const terms = readFileSync(new URL("../src/components/Terms.tsx", import.meta.url), "utf8");
     const refund = legalCopy("en");
     const refundAr = legalCopy("ar");
-    expect(privacy).toContain("copy.draft");
-    expect(refund.draft).toContain("Draft awaiting owner approval");
+    expect(privacy).not.toContain("DraftBanner");
+    expect(privacy).not.toContain("copy.draft");
+    expect(terms).not.toContain("DraftBanner");
     expect(refund.refundBody).toContain("14-day money-back guarantee, no questions asked");
     expect(refundAr.refundBody).toContain("١٤ يومًا");
     expect(faqCopy("en").items.some((item) => item.a.includes("14-day money-back guarantee"))).toBe(true);

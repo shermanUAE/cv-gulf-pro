@@ -491,12 +491,24 @@ export function coverCopy(locale: Locale) {
 export function legalCopy(locale: Locale) {
   if (locale === "ar") {
     return {
-      draft: "مسودة بانتظار موافقة المالك. هذا النص ليس سياسة نهائية.",
       privacyTitle: "سياسة الخصوصية",
       privacyLede: "كيف تتعامل سي في جلف برو مع بيانات الحساب والسيرة والدفع.",
+      privacyCollectTitle: "ما الذي نجمعه",
+      privacyCollectBody: "تجمع سي في جلف برو بيانات الحساب مثل الاسم والبريد، ومسودات السيرة التي تحفظها، وسجلات الدفع اللازمة لتفعيل الوصول مدى الحياة.",
+      privacyUseTitle: "كيف نستخدم البيانات",
+      privacyUseBody: "نستخدم البيانات لتشغيل الحساب والتنزيلات والدعم ومنع الإساءة. لا نبيع بياناتك.",
+      privacyPayTitle: "المدفوعات",
+      privacyPayBody: "تُعالَج مدفوعات العضوية والإضافات عبر مزوّد الدفع. نحتفظ بمرجع الدفع وحالته لتفعيل الوصول. لا نخزّن بيانات البطاقة الكاملة على خوادمنا.",
+      privacyRightsTitle: "خياراتك",
+      privacyRightsBody: "يمكنك طلب تصحيح بيانات الحساب أو حذفها بمراسلة الدعم. تبقى مسودات السيرة في متصفحك ما لم تحفظها في حسابك.",
+      privacyContactTitle: "التواصل",
+      privacyContactBody: `لأسئلة الخصوصية راسل ${"support@cvgulfpro.com"}.`,
       refundTitle: "سياسة الاسترداد",
       refundLede: "ضمان استرداد لمدة ١٤ يومًا دون طرح أسئلة.",
-      refundBody: "ضمان استرداد لمدة ١٤ يومًا دون طرح أسئلة. إذا طلبت الاسترداد خلال ١٤ يومًا من دفع عضوية مدى الحياة أو إضافة مدفوعة، نعيد المبلغ. راسل support@cvgulfpro.com مع بريد الحساب ومرجع الدفع.",
+      refundGuaranteeTitle: "ضمان ١٤ يومًا",
+      refundBody: "ضمان استرداد لمدة ١٤ يومًا دون طرح أسئلة. إذا طلبت الاسترداد خلال ١٤ يومًا من دفع عضوية مدى الحياة أو إضافة مدفوعة، تعيد سي في جلف برو المبلغ. راسل support@cvgulfpro.com مع بريد الحساب ومرجع الدفع.",
+      refundHowTitle: "كيف تطلب الاسترداد",
+      refundHowBody: "راسل support@cvgulfpro.com خلال ١٤ يومًا من الدفع. لا حاجة لذكر سبب. سنؤكد الطلب ونعيد المبلغ إلى وسيلة الدفع الأصلية.",
       checkoutRefund: "ضمان استرداد لمدة ١٤ يومًا دون طرح أسئلة.",
       notFoundTitle: "الصفحة غير موجودة",
       notFoundBody: "هذا الرابط غير موجود. عد إلى الصفحة الرئيسية أو افتح منشئ السيرة.",
@@ -504,12 +516,24 @@ export function legalCopy(locale: Locale) {
     };
   }
   return {
-    draft: "Draft awaiting owner approval. This text is not a final policy.",
     privacyTitle: "Privacy Policy",
     privacyLede: "How CV Gulf Pro handles account, CV, and payment data.",
+    privacyCollectTitle: "What we collect",
+    privacyCollectBody: "CV Gulf Pro collects account details such as name and email, CV drafts you save, and payment records needed to activate Lifetime Access.",
+    privacyUseTitle: "How we use data",
+    privacyUseBody: "We use data to run accounts, downloads, support, and abuse prevention. We do not sell your data.",
+    privacyPayTitle: "Payments",
+    privacyPayBody: "Membership and add-on payments are processed by the payment provider. We keep the payment reference and status so access can be activated. We do not store full card details on our servers.",
+    privacyRightsTitle: "Your choices",
+    privacyRightsBody: "You can ask us to correct or delete account data by emailing support. CV drafts stay in this browser unless you save them to your account.",
+    privacyContactTitle: "Contact",
+    privacyContactBody: "For privacy questions, email support@cvgulfpro.com.",
     refundTitle: "Refund Policy",
     refundLede: "14-day money-back guarantee, no questions asked.",
-    refundBody: "14-day money-back guarantee, no questions asked. If you ask for a refund within 14 days of paying for Lifetime Access or a paid add-on, we refund the payment. Email support@cvgulfpro.com with the account email and payment reference.",
+    refundGuaranteeTitle: "14-day guarantee",
+    refundBody: "14-day money-back guarantee, no questions asked. If you ask for a refund within 14 days of paying for Lifetime Access or a paid add-on, CV Gulf Pro refunds the payment. Email support@cvgulfpro.com with the account email and payment reference.",
+    refundHowTitle: "How to request a refund",
+    refundHowBody: "Email support@cvgulfpro.com within 14 days of payment. You do not need to give a reason. We will confirm the request and refund the original payment method.",
     checkoutRefund: "14-day money-back guarantee, no questions asked.",
     notFoundTitle: "Page not found",
     notFoundBody: "That address is not a page on CV Gulf Pro. Return home or open the CV builder.",
@@ -584,6 +608,8 @@ export function aiToolsCopy(locale: Locale) {
       reading: "جارٍ قراءة السيرة…",
       existingFile: "ملف السيرة الحالية",
       reviewImported: "مراجعة السيرة المستوردة",
+      signInParse: "سجّل الدخول لاستيراد سيرة بالذكاء الاصطناعي",
+      signInLink: "تسجيل الدخول",
     };
   }
   return {
@@ -651,6 +677,8 @@ export function aiToolsCopy(locale: Locale) {
     reading: "Reading CV…",
     existingFile: "Existing CV file",
     reviewImported: "Review imported CV",
+    signInParse: "Sign in to import a CV with AI",
+    signInLink: "Sign in",
   };
 }
 
