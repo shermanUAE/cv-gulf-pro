@@ -214,6 +214,71 @@ function clampScore(value: unknown, max = 10): number {
   return Math.max(1, Math.min(max, n));
 }
 
+const ACTION_VERBS = /\b(led|owned|built|created|managed|implemented|introduced|moved|added|cut|reduced|improved|delivered|closed|ran|designed|negotiated|trained|resolved)\b|قدت|أدرت|نفذت|حسّنت|خفضت|أنجزت/i;
+const RESULT_MARKERS = /\b(result|outcome|because|therefore|so that|percent|days?|hours?|weeks?)\b|نتيجة|لذلك|٪|%/i;
+const STAR_MARKERS = /\b(situation|task|action|result|when|after|before|then)\b|الموقف|المهمة|الإجراء|النتيجة|عندما|بعد/i;
+const NUMBER_MARKERS = /\d|[٠-٩]|(\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b)|واحد|اثنان|ثلاثة|أربعة|خمسة/i;
+
+export function heuristicScores(answer: string): Scorecard["questions"][number]["scores"] {
+  const words = wordCount(answer);
+  if (words === 0) return { relevance: 1, structure: 1, specificity: 1, communication: 1, roleFit: 1 };
+  if (words < SHORT_ANSWER_WORDS) return { relevance: 3, structure: 2, specificity: 2, communication: 3, roleFit: 2 };
+  const hasNumber = NUMBER_MARKERS.test(answer);
+  const hasResult = RESULT_MARKERS.test(answer) || hasNumber;
+  const hasAction = ACTION_VERBS.test(answer);
+  const hasStar = STAR_MARKERS.test(answer);
+  const base = words >= 60 ? 7 : words >= 40 ? 6 : words >= 25 ? 5 : 4;
+  return {
+    relevance: clampScore(base + (hasAction ? 1 : 0) + (hasResult ? 1 : 0)),
+    structure: clampScore(base - 1 + (hasStar ? 2 : 0) + (hasAction && hasResult ? 1 : 0)),
+    specificity: clampScore(base - 1 + (hasNumber ? 2 : 0) + (hasResult ? 1 : 0)),
+    communication: clampScore(base + (words >= 25 ? 1 : 0) + (words >= 40 ? 1 : 0)),
+    roleFit: clampScore(base + (hasAction ? 1 : 0)),
+  };
+}
+
+function quoteSnippet(answer: string): string {
+  const clean = answer.trim().replace(/\s+/g, " ");
+  return clean.length > 140 ? `${clean.slice(0, 137)}…` : clean;
+}
+
+export function groundedStrengths(items: InterviewItem[], language: "en" | "ar", aiStrengths?: string[]): [string, string, string] {
+  const evidence = items.filter((item) => !isShortAnswer(item.answer));
+  if (evidence.length === 0) {
+    return language === "ar"
+      ? [
+        "لا توجد نقاط قوة واضحة بعد — معظم الإجابات كانت فارغة أو أقل من ١٥ كلمة.",
+        "لم تتضمن أي إجابة نتيجة محددة يمكن اعتبارها نقطة قوة.",
+        "ستظهر نقاط القوة هنا بعد إدخال إجابة كاملة من خبرتك الفعلية.",
+      ]
+      : [
+        "No clear strengths yet — most answers were empty or under 15 words.",
+        "No answer included a concrete result that could be scored as a strength.",
+        "Strengths will appear here once a full answer from your real experience is entered.",
+      ];
+  }
+  const cited = evidence.slice(0, 3).map((item) => language === "ar"
+    ? `ذكرت: «${quoteSnippet(item.answer)}».`
+    : `You said: “${quoteSnippet(item.answer)}”.`);
+  while (cited.length < 3) {
+    const source = evidence[cited.length % evidence.length]!;
+    cited.push(language === "ar"
+      ? `من إجابتك: «${quoteSnippet(source.answer)}».`
+      : `From your answer: “${quoteSnippet(source.answer)}”.`);
+  }
+  if (aiStrengths?.length === 3) {
+    const grounded = aiStrengths.map((line, index) => {
+      const citesCandidate = evidence.some((item) => {
+        const snippet = quoteSnippet(item.answer).slice(0, 24).toLowerCase();
+        return snippet.length >= 8 && line.toLowerCase().includes(snippet.slice(0, 12));
+      });
+      return citesCandidate ? line : cited[index]!;
+    });
+    return [grounded[0]!, grounded[1]!, grounded[2]!];
+  }
+  return [cited[0]!, cited[1]!, cited[2]!];
+}
+
 function groundedQuestion(item: InterviewItem, raw: Partial<Scorecard["questions"][number]> | undefined, language: "en" | "ar"): Scorecard["questions"][number] {
   const words = wordCount(item.answer);
   const short = words < SHORT_ANSWER_WORDS;
@@ -229,8 +294,7 @@ function groundedQuestion(item: InterviewItem, raw: Partial<Scorecard["questions
   if (short) {
     for (const key of Object.keys(scores) as (keyof typeof scores)[]) scores[key] = Math.min(Number.isFinite(Number(raw?.scores?.[key])) ? scores[key] : (empty ? 1 : 3), empty ? 1 : 3);
   } else if (!raw?.scores) {
-    const fallback = words >= 40 ? 6 : 5;
-    for (const key of Object.keys(scores) as (keyof typeof scores)[]) scores[key] = fallback;
+    Object.assign(scores, heuristicScores(item.answer));
   }
   const shortStrong = language === "ar"
     ? (empty ? "لم تُقدَّم إجابة لهذا السؤال." : `الإجابة قصيرة جدًا (${words} كلمات): «${quoted}».`)
@@ -287,13 +351,10 @@ export function groundScorecard(raw: unknown, items: InterviewItem[], language: 
   const strengths = parsed.success ? parsed.data.strengths : fallback.strengths;
   const fixes = parsed.success ? parsed.data.fixes : fallback.fixes;
   const practicePlan = parsed.success ? parsed.data.practicePlan : fallback.practicePlan;
-  const groundedStrengths = shortCount === questions.length
-    ? fallback.strengths
-    : strengths;
   return {
     overallScore,
     band: bandFor(overallScore),
-    strengths: groundedStrengths,
+    strengths: groundedStrengths(items, language, parsed.success ? strengths : undefined),
     fixes: shortCount > 0 && !fixes.some((line) => /15|١٥|short|قصير|empty|فارغ/i.test(line))
       ? [fallback.fixes[0]!, fixes[0]!, fixes[1]!].slice(0, 3) as [string, string, string]
       : fixes,
@@ -312,9 +373,7 @@ export function fallbackScorecard(items: InterviewItem[], language: "en" | "ar")
     return {
       overallScore,
       band: bandFor(overallScore),
-      strengths: short === questions.length
-        ? ["فتحت جلسة التدريب.", "وصلت إلى بطاقة التقييم.", "ظهر نص إجاباتك كما أدخلته."]
-        : ["ظهرت إجاباتك كما كتبتها في بطاقة التقييم.", "يمكن مراجعة كل سؤال على حدة.", "التقييم يعتمد على النص الذي أدخلته فقط."],
+      strengths: groundedStrengths(items, "ar"),
       fixes: [
         short ? `${short} إجابة كانت فارغة أو أقصر من ١٥ كلمة.` : "أضف أرقامًا ونتيجة واضحة في كل إجابة.",
         "استخدم هيكل STAR: الموقف، المهمة، الإجراء، النتيجة.",
@@ -327,9 +386,7 @@ export function fallbackScorecard(items: InterviewItem[], language: "en" | "ar")
   return {
     overallScore,
     band: bandFor(overallScore),
-    strengths: short === questions.length
-      ? ["You opened a practice session.", "You reached the scorecard.", "Your entered answers are shown exactly as submitted."]
-      : ["Your answers are quoted exactly as you entered them.", "Each question can be reviewed on its own.", "The score uses only the text you submitted."],
+    strengths: groundedStrengths(items, "en"),
     fixes: [
       short ? `${short} answer${short === 1 ? " was" : "s were"} empty or under 15 words.` : "Add a measurable result to each answer.",
       "Use STAR: situation, task, action, result.",

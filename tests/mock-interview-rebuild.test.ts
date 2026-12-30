@@ -7,6 +7,8 @@ import {
   buildScorePrompt,
   fallbackScorecard,
   groundScorecard,
+  groundedStrengths,
+  heuristicScores,
   isShortAnswer,
   parseAndGroundScorecard,
   parseFollowUp,
@@ -105,9 +107,85 @@ describe("JSON parsing and validation", () => {
     expect(usable.questions[0]!.shortAnswer).toBe(false);
     expect(usable.questions[0]!.strong.toLowerCase()).not.toContain("very short");
     expect(usable.questions[0]!.scores.relevance).toBeGreaterThan(3);
+    expect(fallback.strengths[0]).toMatch(/No clear strengths yet/);
+    expect(fallback.strengths.join(" ")).not.toMatch(/quoted exactly|reviewed on its own|only the text you submitted/i);
+    const arabicEmpty = fallbackScorecard(emptyItems, "ar");
+    expect(arabicEmpty.strengths[0]).toContain("لا توجد نقاط قوة واضحة بعد");
+    expect(usable.strengths.every((line) => /monthly close|Dubai finance team|reviewer checklist/i.test(line))).toBe(true);
     expect(isShortAnswer("")).toBe(true);
     expect(wordCount("one two three")).toBe(3);
     expect(bandFor(90)).toBe("Excellent");
+  });
+});
+
+describe("fallback heuristic scoring", () => {
+  it("varies scores with word count, numbers, results, action verbs, and STAR markers", () => {
+    const thin = heuristicScores("I led a monthly close for a Dubai finance team and cut the cycle by two days using a reviewer checklist.");
+    const rich = heuristicScores("When the monthly close slipped, my task was to rebuild the checklist. I led the analysts, moved reconciliations earlier, and cut the cycle from 7 days to 5 days.");
+    const bare = heuristicScores("I worked on finance tasks with the team in the office.");
+    expect(new Set(Object.values(thin)).size).toBeGreaterThan(1);
+    expect(rich.specificity).toBeGreaterThan(thin.specificity);
+    expect(rich.structure).toBeGreaterThan(bare.structure);
+    expect(thin.relevance).toBeGreaterThan(bare.relevance);
+    expect(bare.specificity).toBeLessThan(thin.specificity);
+    const fallback = fallbackScorecard([{
+      kind: "main",
+      question: "Tell me about a result you owned.",
+      answer: "When the monthly close slipped, my task was to rebuild the checklist. I led the analysts, moved reconciliations earlier, and cut the cycle from 7 days to 5 days.",
+    }], "en");
+    expect(new Set(Object.values(fallback.questions[0]!.scores)).size).toBeGreaterThan(1);
+    expect(fallback.strengths[0]).toContain("monthly close");
+  });
+});
+
+describe("recorded AI scorecard JSON", () => {
+  it("parses a realistic model payload and keeps the candidate answers for rendering", () => {
+    const recordedItems: InterviewItem[] = [
+      {
+        kind: "main",
+        question: "Introduce yourself and explain why you are applying for the Relationship Manager role.",
+        answer: "I led a monthly close for a Dubai finance team and cut the cycle by two days using a reviewer checklist.",
+      },
+      {
+        kind: "followup",
+        question: "What changed in the checklist?",
+        answer: "I added a reviewer step before the pack went to the finance manager and checked every reconciling item.",
+      },
+    ];
+    const recorded = {
+      overallScore: 71,
+      band: "Strong",
+      strengths: [
+        "You said: “I led a monthly close for a Dubai finance team and cut the cycle by two days using a reviewer checklist.”",
+        "You said: “I added a reviewer step before the pack went to the finance manager.”",
+        "From your answer: “I led a monthly close for a Dubai finance team and cut the cycle by two days using a reviewer checklist.”",
+      ],
+      fixes: [
+        "Name the baseline cycle time before the two-day cut.",
+        "Say what you personally changed in the reviewer step.",
+        "Tie the close result to the Relationship Manager role.",
+      ],
+      practicePlan: "Retell the close story with the starting cycle time, your reviewer step, and the two-day result.",
+      questions: recordedItems.map((item) => ({
+        question: item.question,
+        answer: "model rewrite that must be discarded",
+        wordCount: 4,
+        shortAnswer: false,
+        scores: { relevance: 7, structure: 6, specificity: 7, communication: 7, roleFit: 6 },
+        strong: "You named the monthly close and the two-day cut.",
+        missing: "The starting cycle time is missing.",
+        modelAnswer: item.answer,
+      })),
+    };
+    const grounded = parseAndGroundScorecard(JSON.stringify(recorded), recordedItems, "en");
+    expect(grounded).not.toBeNull();
+    expect(grounded!.overallScore).toBe(71);
+    expect(grounded!.band).toBe("Strong");
+    expect(grounded!.questions[0]!.answer).toBe(recordedItems[0]!.answer);
+    expect(grounded!.questions[1]!.answer).toBe(recordedItems[1]!.answer);
+    expect(grounded!.questions[0]!.scores.relevance).toBe(7);
+    expect(grounded!.strengths[0]).toContain("monthly close");
+    expect(groundedStrengths(recordedItems, "en", ["Clear structure", "Good communication", "Strong presence"])[0]).toContain("monthly close");
   });
 });
 

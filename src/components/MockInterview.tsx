@@ -76,6 +76,7 @@ export function MockInterview() {
 function LockedPreview() {
   const auth = useAuth();
   const copy = interviewCopy(useLocale().locale);
+  const reducedMotion = useMemo(() => prefersReducedMotion(typeof window === "undefined" ? null : window.matchMedia("(prefers-reduced-motion: reduce)")), []);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -112,7 +113,7 @@ function LockedPreview() {
               ))}
             </ul>
           </div>
-          <InterviewAvatar state="idle" reducedMotion={false} speakPulse={0.2} alt={copy.avatarAlt} stateLabel={copy.idle} />
+          <InterviewAvatar state="idle" reducedMotion={reducedMotion} speakPulse={0.2} alt={copy.avatarAlt} stateLabel={copy.idle} />
         </div>
       </section>
       <main className="mx-auto grid max-w-6xl gap-8 px-6 py-14">
@@ -137,6 +138,7 @@ function Studio() {
   const { locale } = useLocale();
   const copy = interviewCopy(locale);
   const auth = useAuth();
+  const reducedMotion = useMemo(() => prefersReducedMotion(typeof window === "undefined" ? null : window.matchMedia("(prefers-reduced-motion: reduce)")), []);
   const [phase, setPhase] = useState<"setup" | "live" | "evaluating" | "report">("setup");
   const [sector, setSector] = useState(uaeSectors.find((item) => item.id === "finance")?.id ?? uaeSectors[0]!.id);
   const [custom, setCustom] = useState("");
@@ -260,7 +262,7 @@ function Studio() {
                 <p className="m-0 text-[11px] leading-relaxed text-sand-50/50">{copy.setupNote}</p>
               </div>
             </div>
-            <InterviewAvatar state="idle" reducedMotion={false} speakPulse={0.2} alt={copy.avatarAlt} stateLabel={copy.waiting} />
+            <InterviewAvatar state="idle" reducedMotion={reducedMotion} speakPulse={0.2} alt={copy.avatarAlt} stateLabel={copy.waiting} />
           </div>
         </section>
       )}
