@@ -137,7 +137,16 @@ describe("API routes", () => {
     const previous = process.env.FIRECRAWL_API_KEY;
     const originalFetch = globalThis.fetch;
     delete process.env.FIRECRAWL_API_KEY;
-    globalThis.fetch = (async () => new Response("", { status: 200 })) as typeof fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("gulfcareers.com/job-sitemap.xml")) {
+        return new Response(`<?xml version="1.0"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"></urlset>`, {
+          status: 200,
+          headers: { "content-type": "text/xml" },
+        });
+      }
+      return new Response("", { status: 200 });
+    }) as typeof fetch;
     try {
       const response = await route(
         new Request("http://local/api/jobs/search", {

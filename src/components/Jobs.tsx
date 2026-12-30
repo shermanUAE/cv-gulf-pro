@@ -31,7 +31,12 @@ const COUNTRIES = ["UAE", "KSA", "Qatar", "Kuwait", "Bahrain", "Oman"] as const;
 const EMIRATES = ["Dubai", "Abu Dhabi", "Sharjah", "Ajman", "Ras Al Khaimah", "Fujairah", "Umm Al Quwain"];
 const RECENCY = ["24h", "3d", "7d", "30d"] as const;
 const JOB_TYPES = ["full-time", "part-time", "contract", "internship", "temporary", "remote"] as const;
-const SOURCES = ["Jooble", "Indeed", "LinkedIn", "Bayt", "GulfTalent", "NaukriGulf", "Glassdoor", "Dubizzle"];
+const SOURCES = ["Jooble", "Indeed", "LinkedIn", "Bayt", "GulfTalent", "NaukriGulf", "Glassdoor", "Dubizzle", "Gulf Careers", "Edarabia"];
+
+function sourceBadgeLabel(source: string, t: ReturnType<typeof useLocale>["t"]) {
+  if (source === "Gulf Careers" || source === "Edarabia") return t(`jobs.badge.${source}`);
+  return source;
+}
 
 export function Jobs() {
   const { t } = useLocale();
@@ -163,7 +168,7 @@ export function Jobs() {
                 <option value="">{t("jobs.any")}</option>
                 {SOURCES.map((item) => (
                   <option key={item} value={item}>
-                    {item}
+                    {sourceBadgeLabel(item, t)}
                   </option>
                 ))}
               </select>
@@ -197,7 +202,7 @@ export function Jobs() {
                     {job.jobType && <span className="rounded-full bg-white px-2 py-0.5 ring-1 ring-black/5">{job.jobType}</span>}
                     {badges.map((badge) => (
                       <span key={badge} className="rounded-full bg-navy-900 px-2 py-0.5 text-sand-50">
-                        {badge}
+                        {sourceBadgeLabel(badge, t)}
                       </span>
                     ))}
                     {job.visaSponsorship === true && <span className="rounded-full bg-white px-2 py-0.5 ring-1 ring-black/5">{t("jobs.visaYes")}</span>}

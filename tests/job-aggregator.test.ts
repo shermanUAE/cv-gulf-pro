@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { firecrawlAdapter, jsearchAdapter, joobleAdapter, linkedInAdapter, parseLinkedInCards } from "../server/job-adapters";
+import { firecrawlAdapter, gulfCareersAdapter, jsearchAdapter, joobleAdapter, linkedInAdapter, parseLinkedInCards } from "../server/job-adapters";
+import {
+  extractJobPostingJsonLd,
+  filterGulfCareersSitemap,
+  parseSitemapEntries,
+} from "../server/job-gulfcareers";
 import { aggregateJobs, normaliseSearchQuery, providerCacheKey, resetJobCacheForTests } from "../server/job-aggregator";
 import { resetJobsGetRateLimitForTests, searchJobsRoute, searchLiveJobs } from "../server/jobs";
 import { resetRateLimitMemoryForTests } from "../server/ratelimit";
@@ -21,6 +26,60 @@ const query: JobSearchQuery = {
 function jsonResponse(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 }
+
+const emptyGulfCareersSitemap = `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"></urlset>`;
+
+function xmlResponse(body: string, status = 200) {
+  return new Response(body, { status, headers: { "content-type": "text/xml" } });
+}
+
+function gulfCareersFallback(url: string) {
+  if (url.includes("gulfcareers.com/job-sitemap.xml")) return xmlResponse(emptyGulfCareersSitemap);
+  if (url.includes("gulfcareers.com")) return new Response("", { status: 404 });
+  return null;
+}
+
+const gulfCareersSitemap = `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>https://gulfcareers.com/jobs/teacher-in-dubai</loc><lastmod>2026-12-30</lastmod></url>
+  <url><loc>https://gulfcareers.com/job/dubai/english-teacher-2001</loc><lastmod>2026-12-29</lastmod></url>
+  <url><loc>https://gulfcareers.com/job/riyadh/english-teacher-2002</loc><lastmod>2026-12-28</lastmod></url>
+  <url><loc>https://gulfcareers.com/job/dubai/staff-nurse-2003</loc><lastmod>2026-12-27</lastmod></url>
+  <url><loc>https://gulfcareers.com/job/dubai/math-teacher-2004</loc><lastmod>2026-12-20</lastmod></url>
+  <url><loc>https://gulfcareers.com/job/dubai/expired-teacher-2005</loc><lastmod>2026-12-26</lastmod></url>
+</urlset>`;
+
+function jobPostingHtml(posting: Record<string, unknown>) {
+  return `<!doctype html><html><head><script type="application/ld+json">${JSON.stringify(posting)}</script></head><body></body></html>`;
+}
+
+const teacherPosting = {
+  "@context": "https://schema.org/",
+  "@type": "JobPosting",
+  title: "English Teacher",
+  description: "<p>Visa sponsorship available for a classroom teacher in Dubai.</p>",
+  datePosted: "2026-12-28",
+  validThrough: "2027-03-01T00:00:00+00:00",
+  employmentType: "FULL_TIME",
+  hiringOrganization: { "@type": "Organization", name: "Gulf School" },
+  jobLocation: { "@type": "Place", address: { "@type": "PostalAddress", addressLocality: "Dubai", addressCountry: "AE" } },
+  url: "https://gulfcareers.com/job/dubai/english-teacher-2001",
+  baseSalary: { "@type": "MonetaryAmount", currency: "AED", value: { "@type": "QuantitativeValue", unitText: "MONTH", value: 12000 } },
+};
+
+const expiredTeacherPosting = {
+  ...teacherPosting,
+  title: "Expired Teacher",
+  url: "https://gulfcareers.com/job/dubai/expired-teacher-2005",
+  validThrough: "2020-01-01T00:00:00+00:00",
+};
+
+const mathTeacherPosting = {
+  ...teacherPosting,
+  title: "Math Teacher",
+  url: "https://gulfcareers.com/job/dubai/math-teacher-2004",
+  hiringOrganization: { "@type": "Organization", name: "Desert Academy" },
+};
 
 function hangUntilAbort(_input: RequestInfo | URL, init?: RequestInit) {
   return new Promise<Response>((_resolve, reject) => {
@@ -313,7 +372,7 @@ describe("normalisation, dedupe, filters, and cache", () => {
       if (url.includes("linkedin.com/jobs-guest")) return new Response("", { status: 200 });
       if (url.includes("jooble.org")) return jsonResponse(joobleSuccess);
       if (url.includes("jsearch.p.rapidapi.com")) return jsonResponse(jsearchSuccess);
-      return jsonResponse({});
+      return gulfCareersFallback(url) ?? jsonResponse({});
     });
     globalThis.fetch = fetchMock as typeof fetch;
     const first = await aggregateJobs(query);
@@ -389,7 +448,7 @@ describe("normalisation, dedupe, filters, and cache", () => {
           data: [{ url: "https://ae.indeed.com/viewjob?jk=abc123", title: "Math Teacher", description: "Dubai, UAE" }],
         });
       }
-      return jsonResponse({});
+      return gulfCareersFallback(url) ?? jsonResponse({});
     }) as typeof fetch;
     const result = await searchLiveJobs("teacher", "Dubai", 10, "", { country: "UAE" });
     expect(result.mode).toBe("live");
@@ -412,7 +471,7 @@ describe("normalisation, dedupe, filters, and cache", () => {
           { status: 200 },
         );
       }
-      return jsonResponse({});
+      return gulfCareersFallback(url) ?? jsonResponse({});
     }) as typeof fetch;
     const result = await aggregateJobs(query);
     expect(result.jobs.some((job) => job.title === "Science Teacher")).toBe(true);
@@ -438,7 +497,7 @@ describe("normalisation, dedupe, filters, and cache", () => {
           { status: 200 },
         );
       }
-      return jsonResponse({});
+      return gulfCareersFallback(url) ?? jsonResponse({});
     }) as typeof fetch;
     const first = searchJobsRoute(
       new Request("http://local/api/jobs/search", {
@@ -473,7 +532,7 @@ describe("normalisation, dedupe, filters, and cache", () => {
     process.env.JOBS_GET_RATE_WINDOW_SECONDS = "600";
     delete process.env.UPSTASH_REDIS_REST_URL;
     delete process.env.UPSTASH_REDIS_REST_TOKEN;
-    globalThis.fetch = vi.fn(async () => new Response("", { status: 200 })) as typeof fetch;
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => gulfCareersFallback(String(input)) ?? new Response("", { status: 200 })) as typeof fetch;
     const statuses: number[] = [];
     for (let i = 0; i < 4; i += 1) {
       const response = await searchJobsRoute(
@@ -502,7 +561,7 @@ describe("normalisation, dedupe, filters, and cache", () => {
           { status: 200 },
         );
       }
-      return jsonResponse({});
+      return gulfCareersFallback(url) ?? jsonResponse({});
     }) as typeof fetch;
     const result = await aggregateJobs(query);
     expect(result.jobs.some((job) => job.title === "Art Teacher")).toBe(true);
@@ -510,5 +569,160 @@ describe("normalisation, dedupe, filters, and cache", () => {
     expect(result.sources.some((item) => item.id === "jooble" && item.status === "capped")).toBe(true);
     delete process.env.JSEARCH_DAILY_CAP;
     delete process.env.JOOBLE_DAILY_CAP;
+  });
+});
+
+describe("Gulf Careers adapter", () => {
+  const originalFetch = globalThis.fetch;
+
+  beforeEach(() => {
+    process.env.JOOBLE_API_KEY = "jooble-test-key";
+    process.env.RAPIDAPI_KEY = "rapid-test-key";
+    process.env.JOBS_SOURCE_TIMEOUT_MS = "250";
+    delete process.env.JOBS_GULFCAREERS_ENABLED;
+    resetJobCacheForTests();
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+    delete process.env.JOOBLE_API_KEY;
+    delete process.env.RAPIDAPI_KEY;
+    delete process.env.JOBS_SOURCE_TIMEOUT_MS;
+    delete process.env.JOBS_GULFCAREERS_ENABLED;
+    resetJobCacheForTests();
+  });
+
+  it("parses sitemap XML and JobPosting JSON-LD", () => {
+    const entries = parseSitemapEntries(gulfCareersSitemap);
+    expect(entries.some((entry) => entry.url.includes("english-teacher-2001"))).toBe(true);
+    const posting = extractJobPostingJsonLd(jobPostingHtml(teacherPosting));
+    expect(posting?.title).toBe("English Teacher");
+    expect(posting?.validThrough).toBe("2027-03-01T00:00:00+00:00");
+  });
+
+  it("filters sitemap URLs by keyword and location", () => {
+    const urls = filterGulfCareersSitemap(parseSitemapEntries(gulfCareersSitemap), query);
+    expect(urls).toEqual([
+      "https://gulfcareers.com/job/dubai/english-teacher-2001",
+      "https://gulfcareers.com/job/dubai/expired-teacher-2005",
+      "https://gulfcareers.com/job/dubai/math-teacher-2004",
+    ]);
+    expect(urls.some((url) => url.includes("riyadh") || url.includes("staff-nurse") || url.includes("/jobs/"))).toBe(false);
+  });
+
+  it("maps a Gulf Careers JobPosting and skips expired listings", async () => {
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("job-sitemap.xml")) return xmlResponse(gulfCareersSitemap);
+      if (url.includes("english-teacher-2001")) return new Response(jobPostingHtml(teacherPosting), { status: 200 });
+      if (url.includes("expired-teacher-2005")) return new Response(jobPostingHtml(expiredTeacherPosting), { status: 200 });
+      if (url.includes("math-teacher-2004")) return new Response(jobPostingHtml(mathTeacherPosting), { status: 200 });
+      return new Response("", { status: 404 });
+    }) as typeof fetch;
+    const jobs = await gulfCareersAdapter.search(query, AbortSignal.timeout(1000));
+    expect(jobs.map((job) => job.title).sort()).toEqual(["English Teacher", "Math Teacher"]);
+    expect(jobs[0]?.source).toBe("Gulf Careers");
+    expect(jobs.find((job) => job.title === "English Teacher")?.company).toBe("Gulf School");
+    expect(jobs.find((job) => job.title === "English Teacher")?.emirate).toBe("Dubai");
+    expect(jobs.find((job) => job.title === "English Teacher")?.salary.min).toBe(12000);
+    expect(jobs.find((job) => job.title === "English Teacher")?.visaSponsorship).toBe(true);
+    expect(jobs.find((job) => job.title === "English Teacher")?.applyUrl).toContain("gulfcareers.com/job/dubai/english-teacher-2001");
+    expect(jobs.some((job) => job.title === "Expired Teacher")).toBe(false);
+  });
+
+  it("times out a hanging Gulf Careers request", async () => {
+    globalThis.fetch = vi.fn(hangUntilAbort) as typeof fetch;
+    await expect(gulfCareersAdapter.search(query, AbortSignal.timeout(50))).rejects.toThrow();
+  });
+
+  it("rejects a malformed Gulf Careers sitemap", async () => {
+    globalThis.fetch = vi.fn(async () => jsonResponse({ unexpected: true })) as typeof fetch;
+    await expect(gulfCareersAdapter.search(query, AbortSignal.timeout(1000))).rejects.toThrow(/malformed/);
+  });
+
+  it("keeps other sources when Gulf Careers fails or times out", async () => {
+    process.env.JOBS_SOURCE_TIMEOUT_MS = "80";
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("gulfcareers.com")) return hangUntilAbort(input, init);
+      if (url.includes("jooble.org")) return jsonResponse(joobleSuccess);
+      if (url.includes("jsearch.p.rapidapi.com")) return jsonResponse(jsearchSuccess);
+      if (url.includes("linkedin.com/jobs-guest")) {
+        return new Response(
+          `<div data-entity-urn="urn:li:jobPosting:555"><h3 class="base-search-card__title">Science Teacher</h3><h4 class="base-search-card__subtitle">Marina School</h4><span class="job-search-card__location">Dubai, UAE</span></div>`,
+          { status: 200 },
+        );
+      }
+      return jsonResponse({});
+    }) as typeof fetch;
+    const result = await aggregateJobs(query);
+    expect(result.jobs.some((job) => job.title === "Science Teacher" || job.title === "English Teacher")).toBe(true);
+    expect(result.sourcesFailed).toEqual(expect.arrayContaining(["gulfcareers"]));
+    delete process.env.JOBS_SOURCE_TIMEOUT_MS;
+  });
+
+  it("dedupes a Jooble listing that repeats a Gulf Careers or Edarabia role", async () => {
+    const joobleDup = {
+      totalCount: 2,
+      jobs: [
+        {
+          id: 21,
+          title: "English Teacher",
+          location: "Dubai, UAE",
+          snippet: "Classroom role.",
+          salary: "12000 AED / month",
+          source: "Jooble",
+          type: "Full-time",
+          link: "https://ae.jooble.org/jdp/21",
+          company: "Gulf School",
+          updated: "2026-12-28T10:00:00.000Z",
+        },
+        {
+          id: 22,
+          title: "Arabic Teacher",
+          location: "Dubai, UAE",
+          snippet: "Edarabia classroom role.",
+          salary: "",
+          source: "edarabia.com",
+          type: "Full-time",
+          link: "https://www.edarabia.com/job/arabic-teacher-dubai",
+          company: "Gulf School",
+          updated: "2026-12-28T10:00:00.000Z",
+        },
+      ],
+    };
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("job-sitemap.xml")) return xmlResponse(gulfCareersSitemap);
+      if (url.includes("english-teacher-2001")) return new Response(jobPostingHtml(teacherPosting), { status: 200 });
+      if (url.includes("expired-teacher-2005")) return new Response(jobPostingHtml(expiredTeacherPosting), { status: 200 });
+      if (url.includes("math-teacher-2004")) return new Response(jobPostingHtml(mathTeacherPosting), { status: 200 });
+      if (url.includes("gulfcareers.com")) return new Response("", { status: 404 });
+      if (url.includes("jooble.org")) return jsonResponse(joobleDup);
+      if (url.includes("jsearch.p.rapidapi.com")) return jsonResponse({ status: "OK", data: [] });
+      if (url.includes("linkedin.com/jobs-guest")) return new Response("", { status: 200 });
+      return jsonResponse({});
+    }) as typeof fetch;
+    const result = await aggregateJobs(query);
+    const english = result.jobs.filter((job) => job.title === "English Teacher" && job.company === "Gulf School");
+    expect(english).toHaveLength(1);
+    expect(english[0]?.sources.slice().sort()).toEqual(["Gulf Careers", "Jooble"]);
+    expect(result.jobs.some((job) => job.source === "Edarabia" || job.sources.includes("Edarabia"))).toBe(true);
+    expect(result.sources.some((item) => item.id === "edarabia")).toBe(false);
+  });
+
+  it("skips Gulf Careers when JOBS_GULFCAREERS_ENABLED is false", async () => {
+    process.env.JOBS_GULFCAREERS_ENABLED = "false";
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("gulfcareers.com")) throw new Error("gulf careers should be disabled");
+      if (url.includes("linkedin.com/jobs-guest")) return new Response("", { status: 200 });
+      if (url.includes("jooble.org")) return jsonResponse(joobleSuccess);
+      if (url.includes("jsearch.p.rapidapi.com")) return jsonResponse(jsearchSuccess);
+      return jsonResponse({});
+    }) as typeof fetch;
+    const result = await aggregateJobs(query);
+    expect(result.sources.some((item) => item.id === "gulfcareers" && item.status === "skipped")).toBe(true);
+    expect(result.jobs.length).toBeGreaterThan(0);
   });
 });

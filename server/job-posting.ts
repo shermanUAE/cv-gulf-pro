@@ -56,6 +56,8 @@ export function boardNameFromUrl(url: string): string {
     if (host.includes("dubizzle")) return "Dubizzle";
     if (host.includes("glassdoor")) return "Glassdoor";
     if (host.includes("jooble")) return "Jooble";
+    if (host.includes("gulfcareers")) return "Gulf Careers";
+    if (host.includes("edarabia")) return "Edarabia";
     return "Web";
   } catch {
     return "Web";

@@ -1,4 +1,5 @@
 import { configuredAdapters, skippedAdapters, sourceTimeoutMs } from "./job-adapters.js";
+import { resetGulfCareersSitemapCacheForTests } from "./job-gulfcareers.js";
 import { applyJobFilters } from "./job-filters.js";
 import { collapse, dedupeJobs, parseCountry } from "./job-normalize.js";
 import type { AggregatedJob, JobAdapter, JobSearchQuery, RecencyFilter, JobTypeFilter } from "./job-types.js";
@@ -69,6 +70,7 @@ export function resetJobCacheForTests() {
   memoryCache.clear();
   inFlight.clear();
   dailyCaps.clear();
+  resetGulfCareersSitemapCacheForTests();
 }
 
 export function normaliseSearchQuery(input: {

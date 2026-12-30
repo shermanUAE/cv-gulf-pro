@@ -199,7 +199,8 @@ export function WhatsAppJobAlerts({ defaultRole = "" }: { defaultRole?: string }
 }
 
 export function MemberTools({ cv }: { cv: CV | null }) {
-  const copy = memberToolsCopy(useLocale().locale);
+  const { locale, t } = useLocale();
+  const copy = memberToolsCopy(locale);
   const [jobs, setJobs] = useState<JobResponse | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -241,7 +242,7 @@ export function MemberTools({ cv }: { cv: CV | null }) {
                   <a href={job.applyUrl || job.url} target="_blank" rel="noopener noreferrer" className="font-semibold text-navy-900">{job.title}</a>
                   <div className="mt-1 flex flex-wrap gap-1.5 text-xs text-navy-900/50">
                     {(job.sources?.length ? job.sources : [job.source]).map((badge) => (
-                      <span key={badge} className="rounded-full bg-navy-900 px-2 py-0.5 text-sand-50">{badge}</span>
+                      <span key={badge} className="rounded-full bg-navy-900 px-2 py-0.5 text-sand-50">{badge === "Gulf Careers" || badge === "Edarabia" ? t(`jobs.badge.${badge}`) : badge}</span>
                     ))}
                     {job.score != null ? <span>{job.score}%{copy.match}</span> : null}
                   </div>
