@@ -156,6 +156,7 @@ async function limitJobSearch(request: Request) {
   const bucket = Math.floor(Date.now() / (10 * 60 * 1000));
   const ip = jobSearchClientIp(request);
   const ipCount = await incrementJobSearchCounter(`cvgulf:jobs:rl:ip:${stableRateKey(ip)}:${bucket}`);
+  console.info(JSON.stringify({ event: "job_search_limit", count: ipCount, redis: Boolean(process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN) }));
   if (ipCount > 60) throw new AiError(429, "rate_limit", "Too many requests. Please wait a few minutes and try again.");
   const user = await readCurrentUser(request);
   if (user) {
