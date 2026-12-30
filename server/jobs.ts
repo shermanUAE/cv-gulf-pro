@@ -110,6 +110,20 @@ const searchJobsPost = post(SearchInput, async (data) =>
 
 const jobSearchHits = new Map<string, number>();
 
+export function jobsGetRateLimit() {
+  const raw = Number(process.env.JOBS_GET_RATE_LIMIT ?? 60);
+  return Number.isFinite(raw) && raw >= 1 ? Math.floor(raw) : 60;
+}
+
+export function jobsGetRateWindowSeconds() {
+  const raw = Number(process.env.JOBS_GET_RATE_WINDOW_SECONDS ?? 600);
+  return Number.isFinite(raw) && raw >= 1 ? Math.floor(raw) : 600;
+}
+
+export function resetJobsGetRateLimitForTests() {
+  jobSearchHits.clear();
+}
+
 function jobSearchClientIp(request: Request) {
   return (
     request.headers.get("x-vercel-forwarded-for")?.split(",")[0]?.trim() ||
@@ -140,7 +154,7 @@ async function incrementJobSearchCounter(key: string) {
       await fetch(url, {
         method: "POST",
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-        body: JSON.stringify(["EXPIRE", key, 10 * 60 + 10]),
+        body: JSON.stringify(["EXPIRE", key, jobsGetRateWindowSeconds() + 10]),
         signal: AbortSignal.timeout(2500),
       });
     }
@@ -153,14 +167,16 @@ async function incrementJobSearchCounter(key: string) {
 
 async function limitJobSearch(request: Request) {
   await rateLimit(request);
-  const bucket = Math.floor(Date.now() / (10 * 60 * 1000));
+  const limit = jobsGetRateLimit();
+  const windowSeconds = jobsGetRateWindowSeconds();
+  const bucket = Math.floor(Date.now() / (windowSeconds * 1000));
   const ip = jobSearchClientIp(request);
   const ipCount = await incrementJobSearchCounter(`cvgulf:jobs:rl:ip:${stableRateKey(ip)}:${bucket}`);
-  if (ipCount > 60) throw new AiError(429, "rate_limit", "Too many requests. Please wait a few minutes and try again.");
+  if (ipCount > limit) throw new AiError(429, "rate_limit", "Too many requests. Please wait a few minutes and try again.");
   const user = await readCurrentUser(request);
   if (user) {
     const userCount = await incrementJobSearchCounter(`cvgulf:jobs:rl:user:${stableRateKey(user.id)}:${bucket}`);
-    if (userCount > 60) throw new AiError(429, "rate_limit", "Too many requests. Please wait a few minutes and try again.");
+    if (userCount > limit) throw new AiError(429, "rate_limit", "Too many requests. Please wait a few minutes and try again.");
   }
 }
 
@@ -205,9 +221,9 @@ export async function searchJobsRoute(request: Request): Promise<Response> {
   try {
     const user = await readCurrentUser(request);
     if (user) {
-      const bucket = Math.floor(Date.now() / (10 * 60 * 1000));
+      const bucket = Math.floor(Date.now() / (jobsGetRateWindowSeconds() * 1000));
       const userCount = await incrementJobSearchCounter(`cvgulf:jobs:rl:user:${stableRateKey(user.id)}:${bucket}`);
-      if (userCount > 60) return json({ error: "Too many requests. Please wait a few minutes and try again.", code: "rate_limit" }, 429);
+      if (userCount > jobsGetRateLimit()) return json({ error: "Too many requests. Please wait a few minutes and try again.", code: "rate_limit" }, 429);
     }
   } catch (error) {
     if (error instanceof AiError) return json({ error: error.message, code: error.code }, error.status);

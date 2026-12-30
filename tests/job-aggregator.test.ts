@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { firecrawlAdapter, jsearchAdapter, joobleAdapter, linkedInAdapter, parseLinkedInCards } from "../server/job-adapters";
 import { aggregateJobs, normaliseSearchQuery, providerCacheKey, resetJobCacheForTests } from "../server/job-aggregator";
-import { searchJobsRoute, searchLiveJobs } from "../server/jobs";
+import { resetJobsGetRateLimitForTests, searchJobsRoute, searchLiveJobs } from "../server/jobs";
 import { resetRateLimitMemoryForTests } from "../server/ratelimit";
 import { applyJobFilters } from "../server/job-filters";
 import { dedupeJobs, detectVisaSponsorship, inferPlace, parseSalary } from "../server/job-normalize";
@@ -465,21 +465,27 @@ describe("normalisation, dedupe, filters, and cache", () => {
     expect(bodyB.jobs.some((job) => job.title === "History Teacher" || job.title === "Math Teacher")).toBe(true);
   });
 
-  it("rate-limits GET /api/jobs/search", async () => {
+  it("rate-limits GET /api/jobs/search for one fixed x-forwarded-for", async () => {
     resetRateLimitMemoryForTests();
     resetJobCacheForTests();
+    resetJobsGetRateLimitForTests();
+    process.env.JOBS_GET_RATE_LIMIT = "3";
+    process.env.JOBS_GET_RATE_WINDOW_SECONDS = "600";
+    delete process.env.UPSTASH_REDIS_REST_URL;
+    delete process.env.UPSTASH_REDIS_REST_TOKEN;
     globalThis.fetch = vi.fn(async () => new Response("", { status: 200 })) as typeof fetch;
-    let last = 200;
-    for (let i = 0; i < 61; i += 1) {
+    const statuses: number[] = [];
+    for (let i = 0; i < 4; i += 1) {
       const response = await searchJobsRoute(
         new Request("http://local/api/jobs/search?role=teacher&emirate=Dubai", {
           headers: { "x-forwarded-for": "203.0.113.77" },
         }),
       );
-      last = response.status;
-      if (last === 429) break;
+      statuses.push(response.status);
     }
-    expect(last).toBe(429);
+    expect(statuses).toEqual([200, 200, 200, 429]);
+    delete process.env.JOBS_GET_RATE_LIMIT;
+    delete process.env.JOBS_GET_RATE_WINDOW_SECONDS;
   });
 
   it("caps paid providers and still returns free-source jobs", async () => {

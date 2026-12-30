@@ -30,6 +30,8 @@ Copy `.env.example` to `.env` for local development, and set the same variables 
 | `JOBS_SOURCE_TIMEOUT_MS` | No | Per-source timeout. Defaults to 8000. |
 | `JSEARCH_DAILY_CAP` | No | Global JSearch upstream calls per UTC day. Defaults to 6. Cache hits do not count. |
 | `JOOBLE_DAILY_CAP` | No | Global Jooble upstream calls per UTC day. Defaults to 90. Cache hits do not count. |
+| `JOBS_GET_RATE_LIMIT` | No | GET `/api/jobs/search` requests allowed per IP or signed-in user in one window. Defaults to 60. |
+| `JOBS_GET_RATE_WINDOW_SECONDS` | No | Window for `JOBS_GET_RATE_LIMIT`. Defaults to 600 seconds. |
 | `FIRECRAWL_API_KEY` | For live job search and networking events | Blank skips the web-search adapter. LinkedIn guest search still runs. |
 | `WHATSAPP_ACCESS_TOKEN` | For WhatsApp alerts | Meta Cloud API token. |
 | `WHATSAPP_PHONE_NUMBER_ID` | For WhatsApp alerts | Meta sender phone number id. |
@@ -58,7 +60,7 @@ When the merchant account is ready:
 
 ### Job search
 
-`GET` and `POST /api/jobs/search` and `POST /api/jobs/match` run LinkedIn guest search, Firecrawl (`FIRECRAWL_API_KEY`), Jooble (`JOOBLE_API_KEY`), and JSearch (`RAPIDAPI_KEY`) in parallel. LinkedIn needs no key. Missing keys skip that adapter. Each provider's raw results are cached by normalised query and country, so filter changes do not spend another API call. GET search uses the same per-IP rate limit as POST, plus a per-user limit when a session is present. `JSEARCH_DAILY_CAP` (default 6) and `JOOBLE_DAILY_CAP` (default 90) stop further paid upstream calls for the UTC day; capped providers are skipped and free sources still run. Adzuna is unused because its official country list has no Gulf coverage.
+`GET` and `POST /api/jobs/search` and `POST /api/jobs/match` run LinkedIn guest search, Firecrawl (`FIRECRAWL_API_KEY`), Jooble (`JOOBLE_API_KEY`), and JSearch (`RAPIDAPI_KEY`) in parallel. LinkedIn needs no key. Missing keys skip that adapter. Each provider's raw results are cached by normalised query and country, so filter changes do not spend another API call. GET search is limited per IP and per signed-in user by `JOBS_GET_RATE_LIMIT` (default 60) over `JOBS_GET_RATE_WINDOW_SECONDS` (default 600). `JSEARCH_DAILY_CAP` (default 6) and `JOOBLE_DAILY_CAP` (default 90) stop further paid upstream calls for the UTC day; capped providers are skipped and free sources still run. Adzuna is unused because its official country list has no Gulf coverage.
 
 Do not add sample jobs when every source returns nothing.
 

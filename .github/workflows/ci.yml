@@ -59,7 +59,12 @@ jobs:
           PREVIEW_URL: ${{ github.event.deployment_status.target_url || github.event.deployment_status.environment_url }}
         run: |
           if [ -z "$VERCEL_AUTOMATION_BYPASS_SECRET" ]; then
-            echo "Notice: VERCEL_AUTOMATION_BYPASS_SECRET is not set; skipping preview smoke because Deployment Protection may block unauthenticated requests."
+            echo "::warning::preview-smoke SKIPPED because VERCEL_AUTOMATION_BYPASS_SECRET is not set. Deployment Protection may block unauthenticated requests."
+            {
+              echo "## preview-smoke"
+              echo ""
+              echo "SKIPPED: VERCEL_AUTOMATION_BYPASS_SECRET is not set, so the preview smoke test did not run."
+            } >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           if [ -z "$PREVIEW_URL" ]; then
