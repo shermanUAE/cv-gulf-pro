@@ -44,7 +44,7 @@ jobs:
           SMOKE_EXPECT_PREVIEW_CSP=0 npm run smoke -- http://127.0.0.1:4173
 
   preview-smoke:
-    if: github.event_name == 'deployment_status' && github.event.deployment_status.state == 'success' && (github.event.deployment.environment == 'Preview' || github.event.deployment_status.environment == 'Preview' || github.event.deployment.environment == 'preview')
+    if: github.event_name == 'deployment_status' && github.event.deployment_status.state == 'success' && startsWith(github.event.deployment.environment, 'Preview') && contains(github.event.deployment.environment, 'uae-cv-generator')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
