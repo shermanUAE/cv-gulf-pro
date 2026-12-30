@@ -3,6 +3,7 @@ import { postAi } from "../lib/ai-client";
 import { publicError } from "../lib/public-error";
 import type { CV } from "../lib/builder-model";
 import { useLocale } from "../lib/i18n";
+import { memberToolsCopy } from "../lib/ui-copy";
 import { usePlatformStatus } from "../lib/platform-status";
 
 type Job = { title: string; url: string; source: string; snippet: string; score: number | null; why: string };
@@ -12,7 +13,7 @@ type AlertResponse = { mode?: string; saved?: boolean; record?: { phone?: string
 type SavedAlert = { phone: string; roles: string; emirate: string; frequency: "daily" | "weekly"; savedAt: number; mode: string };
 
 const ALERT_KEY = "cvgulfpro.whatsappAlert";
-const EMIRATES = ["Dubai", "Abu Dhabi", "Sharjah", "Ajman", "Ras Al Khaimah", "Fujairah", "Umm Al Quwain", "United Arab Emirates"];
+const EMIRATES = ["Dubai", "Abu Dhabi", "Sharjah", "Ajman", "Ras Al Khaimah", "Fujairah", "Umm Al Quwain", "United Arab Emirates"] as const;
 
 /** Normalise UAE mobile numbers: 050…, 971…, 00971…, +971… → +9715XXXXXXXX (or "" if invalid). */
 export function normaliseUaeMobile(value: string): string {
@@ -35,6 +36,7 @@ function readSavedAlert(): SavedAlert | null {
 
 export function WhatsAppJobAlerts({ defaultRole = "" }: { defaultRole?: string }) {
   const { locale } = useLocale();
+  const copy = memberToolsCopy(locale);
   const { whatsappConfigured } = usePlatformStatus();
   const [phone, setPhone] = useState("+971");
   const [roles, setRoles] = useState(defaultRole);
@@ -62,15 +64,15 @@ export function WhatsAppJobAlerts({ defaultRole = "" }: { defaultRole?: string }
     setAlertNote(null);
     const normalised = normaliseUaeMobile(phone);
     if (!normalised) {
-      setError("Enter a valid UAE mobile number, for example +971 50 123 4567.");
+      setError(copy.invalidPhone);
       return;
     }
     if (roles.trim().length < 2) {
-      setError("Add at least one target role, for example Accountant.");
+      setError(copy.needRole);
       return;
     }
     if (!consent) {
-      setError("Please tick the box to agree to receive job alerts on WhatsApp.");
+      setError(copy.needConsent);
       return;
     }
     setBusy(true);
@@ -99,8 +101,8 @@ export function WhatsAppJobAlerts({ defaultRole = "" }: { defaultRole?: string }
       setPhone(record.phone);
       setAlertNote(
         result.mode === "live" && result.saved
-          ? "Your WhatsApp job alert is saved. You will receive " + frequency + " UAE job matches for " + record.roles + "."
-          : "Your WhatsApp job alert request is saved for " + record.phone + " (" + frequency + " · " + record.emirate + "). Messages start once WhatsApp delivery is switched on.",
+          ? copy.savedLive(frequency, record.roles)
+          : copy.savedPending(record.phone, frequency, copy.emirates[record.emirate as keyof typeof copy.emirates] ?? record.emirate),
       );
     } catch (caught) {
       setError(publicError(caught));
@@ -130,7 +132,7 @@ export function WhatsAppJobAlerts({ defaultRole = "" }: { defaultRole?: string }
       // ignore
     }
     setSaved(null);
-    setAlertNote("Your WhatsApp job alert has been removed.");
+    setAlertNote(copy.removed);
     setConsent(false);
     setBusy(false);
   }
@@ -138,50 +140,50 @@ export function WhatsAppJobAlerts({ defaultRole = "" }: { defaultRole?: string }
   if (!whatsappConfigured) {
     return (
       <div id="whatsapp-alerts">
-        <h2 className="font-display mt-0 text-2xl">{locale === "ar" ? "تنبيهات وظائف عبر واتساب" : "WhatsApp Job Alerts"}</h2>
-        <p className="text-sm text-navy-900/70">{locale === "ar" ? "قريبًا. لن تُرسل أي رسالة حتى يتم تشغيل الخدمة." : "Coming soon. No message is sent until this service is switched on."}</p>
+        <h2 className="font-display mt-0 text-2xl">{copy.alertsTitle}</h2>
+        <p className="text-sm text-navy-900/70">{copy.comingSoon}</p>
       </div>
     );
   }
 
   return (
     <div id="whatsapp-alerts">
-      <h2 className="font-display mt-0 text-2xl">{locale === "ar" ? "تنبيهات وظائف عبر واتساب" : "WhatsApp Job Alerts"}</h2>
-      <p className="text-sm text-navy-900/70">{locale === "ar" ? "احصل على مطابقات وظائف الإمارات لأدوارك المستهدفة عبر واتساب. مشمولة مع وصول ٤٩ درهمًا مدى الحياة." : "Get UAE job matches for your target roles on WhatsApp. Included with 49 AED lifetime access."}</p>
+      <h2 className="font-display mt-0 text-2xl">{copy.alertsTitle}</h2>
+      <p className="text-sm text-navy-900/70">{copy.alertsLede}</p>
       <label className="mt-3 block text-sm">
-        <span className="text-[10px] font-bold tracking-wider uppercase">WhatsApp number (UAE)</span>
+        <span className="text-[10px] font-bold tracking-wider uppercase">{copy.phone}</span>
         <input className="control mt-1" dir="ltr" inputMode="tel" autoComplete="tel" placeholder="+971 50 123 4567" value={phone} onChange={(event) => setPhone(event.target.value)} />
       </label>
       <label className="mt-3 block text-sm">
-        <span className="text-[10px] font-bold tracking-wider uppercase">Target roles</span>
-        <input className="control mt-1" dir="auto" placeholder="Accountant, Finance Manager" value={roles} onChange={(event) => setRoles(event.target.value)} />
+        <span className="text-[10px] font-bold tracking-wider uppercase">{copy.roles}</span>
+        <input className="control mt-1" dir="auto" placeholder={copy.rolesPlaceholder} value={roles} onChange={(event) => setRoles(event.target.value)} />
       </label>
       <div className="mt-3 grid gap-3 sm:grid-cols-2">
         <label className="block text-sm">
-          <span className="text-[10px] font-bold tracking-wider uppercase">Emirate</span>
+          <span className="text-[10px] font-bold tracking-wider uppercase">{copy.emirate}</span>
           <select className="control mt-1" value={emirate} onChange={(event) => setEmirate(event.target.value)}>
-            {EMIRATES.map((item) => <option key={item} value={item}>{item}</option>)}
+            {EMIRATES.map((item) => <option key={item} value={item}>{copy.emirates[item]}</option>)}
           </select>
         </label>
         <label className="block text-sm">
-          <span className="text-[10px] font-bold tracking-wider uppercase">Frequency</span>
+          <span className="text-[10px] font-bold tracking-wider uppercase">{copy.frequency}</span>
           <select className="control mt-1" value={frequency} onChange={(event) => setFrequency(event.target.value === "daily" ? "daily" : "weekly")}>
-            <option value="weekly">Weekly (Mondays)</option>
-            <option value="daily">Daily</option>
+            <option value="weekly">{copy.weekly}</option>
+            <option value="daily">{copy.daily}</option>
           </select>
         </label>
       </div>
       <label className="mt-3 flex items-start gap-2 text-xs text-navy-900/70">
         <input type="checkbox" className="mt-0.5" checked={consent} onChange={(event) => setConsent(event.target.checked)} />
-        <span>I agree to receive CV Gulf Pro job alerts on this WhatsApp number. I can stop anytime.</span>
+        <span>{copy.consent}</span>
       </label>
       <div className="mt-3 flex flex-wrap gap-2">
         <button type="button" className="rounded-xl bg-gold-600 px-4 py-2 text-sm font-semibold text-navy-950 disabled:opacity-60" disabled={busy} onClick={() => void save()}>
-          {busy ? "Saving…" : saved ? "Update alert" : "Save alert"}
+          {busy ? copy.saving : saved ? copy.update : copy.save}
         </button>
         {saved && (
           <button type="button" className="rounded-xl bg-white px-4 py-2 text-sm font-semibold text-navy-900 ring-1 ring-black/10" disabled={busy} onClick={() => void remove()}>
-            Remove alert
+            {copy.remove}
           </button>
         )}
       </div>
@@ -189,7 +191,7 @@ export function WhatsAppJobAlerts({ defaultRole = "" }: { defaultRole?: string }
       {alertNote && <p role="status" className="mt-3 text-sm text-navy-900">{alertNote}</p>}
       {saved && !alertNote && (
         <p className="mt-3 text-sm text-navy-900/70">
-          Saved alert: {saved.phone} · {saved.roles} · {saved.emirate} · {saved.frequency}
+          {copy.savedAlert} {saved.phone} · {saved.roles} · {copy.emirates[saved.emirate as keyof typeof copy.emirates] ?? saved.emirate} · {saved.frequency === "daily" ? copy.daily : copy.weekly}
         </p>
       )}
     </div>
@@ -197,6 +199,7 @@ export function WhatsAppJobAlerts({ defaultRole = "" }: { defaultRole?: string }
 }
 
 export function MemberTools({ cv }: { cv: CV | null }) {
+  const copy = memberToolsCopy(useLocale().locale);
   const [jobs, setJobs] = useState<JobResponse | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -215,7 +218,7 @@ export function MemberTools({ cv }: { cv: CV | null }) {
         language: cv.cvLanguage,
       });
       setJobs(result);
-      setNote(result.mode === "setup" ? "Live UAE jobs are not available yet. This list stays empty rather than showing made-up roles." : result.jobs.length ? "Roles found on UAE job boards." : "No matching roles were found just now.");
+      setNote(result.mode === "setup" ? copy.setup : result.jobs.length ? copy.found : copy.none);
     } catch (caught) {
       setNote(publicError(caught));
     } finally {
@@ -226,17 +229,17 @@ export function MemberTools({ cv }: { cv: CV | null }) {
   return (
     <section className="grid gap-6 rounded-2xl bg-white p-6 ring-1 ring-black/5 md:grid-cols-2">
       <div>
-        <h2 className="font-display mt-0 text-2xl">Live UAE Jobs</h2>
+        <h2 className="font-display mt-0 text-2xl">{copy.liveJobs}</h2>
         {cv ? (
           <>
-            <p className="text-sm text-navy-900/60">Matched to the CV on this page.</p>
-            <button type="button" className="mt-3 rounded-xl bg-navy-900 px-4 py-2 text-sm font-semibold text-sand-50" disabled={busy} onClick={() => void find()}>{busy ? "Searching…" : "Find matching roles"}</button>
+            <p className="text-sm text-navy-900/60">{copy.matched}</p>
+            <button type="button" className="mt-3 rounded-xl bg-navy-900 px-4 py-2 text-sm font-semibold text-sand-50" disabled={busy} onClick={() => void find()}>{busy ? copy.searching : copy.findRoles}</button>
             {note && <p className="mt-3 text-sm text-navy-900/70">{note}</p>}
             <ul className="mt-3 space-y-2">
               {jobs?.jobs.map((job) => (
                 <li key={job.url} className="rounded-xl bg-sand-50 p-3 text-sm">
                   <a href={job.url} target="_blank" rel="noopener noreferrer" className="font-semibold text-navy-900">{job.title}</a>
-                  <div className="text-xs text-navy-900/50">{job.source}{job.score != null ? " · " + job.score + "% match" : ""}</div>
+                  <div className="text-xs text-navy-900/50">{job.source}{job.score != null ? " · " + job.score + "%" + copy.match : ""}</div>
                   {job.why && <p className="mb-0">{job.why}</p>}
                 </li>
               ))}
@@ -244,8 +247,8 @@ export function MemberTools({ cv }: { cv: CV | null }) {
           </>
         ) : (
           <>
-            <p className="text-sm text-navy-900/60">Build your CV to see live UAE roles ranked against your experience.</p>
-            <a href="/builder" className="mt-3 inline-block rounded-xl bg-navy-900 px-4 py-2 text-sm font-semibold text-sand-50">Open CV Builder</a>
+            <p className="text-sm text-navy-900/60">{copy.buildCv}</p>
+            <a href="/builder" className="mt-3 inline-block rounded-xl bg-navy-900 px-4 py-2 text-sm font-semibold text-sand-50">{copy.openBuilder}</a>
           </>
         )}
       </div>

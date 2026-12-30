@@ -10,14 +10,15 @@ import { hasContent, type CV, type CvContent } from "../lib/builder-model";
 import { suggestSector, uaeSectors } from "../lib/options";
 import { SectorPicker } from "./SectorPicker";
 import { useLocale } from "../lib/i18n";
-import { builderCopy } from "../lib/ui-copy";
+import { aiToolsCopy, builderCopy } from "../lib/ui-copy";
 const field = "w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground";
 const summaryModes = ["More concise", "More impactful", "More senior", "ATS-optimised"] as const;
 const modeKey = { "More concise": "concise", "More impactful": "impact", "More senior": "senior", "ATS-optimised": "ats" } as const;
+const seniorityLevels = ["Entry level", "Mid-level", "Senior", "Manager", "Director", "Executive"] as const;
 
 export function AiNote() {
-  const ar = useLocale().locale === "ar";
-  return <p className="mt-2 text-xs text-muted-foreground">{ar ? "مُولَّد بالذكاء الاصطناعي — راجعه قبل الإرسال" : "AI-generated — review before sending"}</p>;
+  const copy = aiToolsCopy(useLocale().locale);
+  return <p className="mt-2 text-xs text-muted-foreground">{copy.note}</p>;
 }
 
 function useAiRun() {
@@ -40,30 +41,32 @@ function useAiRun() {
 }
 
 function AiButton({ busy, children, onClick, disabled = false }: { busy: boolean; children: ReactNode; onClick: () => void; disabled?: boolean }) {
+  const copy = aiToolsCopy(useLocale().locale);
   return (
     <Button variant="outline" size="sm" disabled={busy || disabled} onClick={onClick}>
       {busy ? <LoaderCircle className="size-4 animate-spin" /> : <Sparkles className="size-4" />}
-      {busy ? (useLocale().locale === "ar" ? "جارٍ العمل…" : "Working…") : children}
+      {busy ? copy.working : children}
     </Button>
   );
 }
 
 function Review({ title, before, after, language, accept, retry, discard }: { title: string; before: string; after: string; language: "en" | "ar"; accept: () => void; retry: () => void; discard: () => void }) {
+  const copy = aiToolsCopy(useLocale().locale);
   return (
     <Dialog open onOpenChange={(open) => { if (!open) discard(); }}>
       <DialogContent className="max-h-[85dvh] max-w-3xl overflow-y-auto">
         <DialogTitle>{title}</DialogTitle>
-        <DialogDescription>{language === "ar" ? "راجع التغييرات المقترحة قبل تطبيقها." : "Review the proposed changes before applying them."}</DialogDescription>
+        <DialogDescription>{copy.reviewHint}</DialogDescription>
         <div className="mt-4 grid gap-4 sm:grid-cols-2" dir={language === "ar" ? "rtl" : "ltr"}>
-          <div><h4 className="font-semibold">{language === "ar" ? "قبل" : "Before"}</h4><p className="mt-2 whitespace-pre-wrap text-sm">{before || "—"}</p></div>
-          <div><h4 className="font-semibold">{language === "ar" ? "بعد" : "After"}</h4><p className="mt-2 whitespace-pre-wrap text-sm">{after}</p></div>
+          <div><h4 className="font-semibold">{copy.before}</h4><p className="mt-2 whitespace-pre-wrap text-sm">{before || "—"}</p></div>
+          <div><h4 className="font-semibold">{copy.after}</h4><p className="mt-2 whitespace-pre-wrap text-sm">{after}</p></div>
         </div>
         <AiNote />
-        <p className="text-xs text-muted-foreground">{language === "ar" ? "املأ [X] و[X%] بنتائجك الفعلية فقط." : "Fill in [X] and [X%] only with your actual results."}</p>
+        <p className="text-xs text-muted-foreground">{copy.fillMetrics}</p>
         <div className="mt-4 flex flex-wrap gap-2">
-          <Button onClick={accept}>{language === "ar" ? "قبول" : "Accept"}</Button>
-          <Button variant="outline" onClick={retry}>{language === "ar" ? "حاول مرة أخرى" : "Try again"}</Button>
-          <Button variant="ghost" onClick={discard}>{language === "ar" ? "تجاهل" : "Discard"}</Button>
+          <Button onClick={accept}>{copy.accept}</Button>
+          <Button variant="outline" onClick={retry}>{copy.retry}</Button>
+          <Button variant="ghost" onClick={discard}>{copy.discard}</Button>
         </div>
       </DialogContent>
     </Dialog>
@@ -75,6 +78,8 @@ function contentText(content: CvContent) {
 }
 
 export function TranslationCard({ cv, apply }: { cv: CV; apply: (patch: Partial<CV>) => void }) {
+  const { locale } = useLocale();
+  const copy = aiToolsCopy(locale);
   const { busy, run } = useAiRun();
   const [digits, setDigits] = useState<"western" | "indic">("western");
   const [review, setReview] = useState<{ result: CvContent; target: "en" | "ar" } | null>(null);
@@ -98,21 +103,21 @@ export function TranslationCard({ cv, apply }: { cv: CV; apply: (patch: Partial<
   };
   return (
     <section className="space-y-3 border-b border-border px-2 py-5 sm:px-6">
-      <h3 className="flex items-center gap-2 font-semibold"><Languages className="size-4" />{empty ? (cv.cvLanguage === "ar" ? "سيرتك العربية فارغة" : "Your English CV is empty") : builderCopy(cv.cvLanguage === "ar" ? "ar" : useLocale().locale).translate}</h3>
+      <h3 className="flex items-center gap-2 font-semibold"><Languages className="size-4" />{empty ? (cv.cvLanguage === "ar" ? copy.emptyArabic : copy.emptyEnglish) : builderCopy(locale).translate}</h3>
       <div className="flex flex-wrap gap-3">
-        <AiButton busy={busy} disabled={!hasContent(cv.content[source])} onClick={go}>{useLocale().locale === "ar" ? (source === "en" ? "ترجم سيرتي الإنجليزية إلى العربية" : "ترجم سيرتي العربية إلى الإنجليزية") : `Translate my ${source === "en" ? "English CV to Arabic" : "Arabic CV to English"} with AI`}</AiButton>
+        <AiButton busy={busy} disabled={!hasContent(cv.content[source])} onClick={go}>{source === "en" ? copy.translateToAr : copy.translateToEn}</AiButton>
         {target === "ar" && (
-          <select aria-label="Arabic digits" className={field + " max-w-52"} value={digits} onChange={(event) => setDigits(event.target.value as "western" | "indic")}>
-            <option value="western">Western digits (0–9)</option>
-            <option value="indic">Arabic-Indic digits (٠–٩)</option>
+          <select aria-label={copy.digitsLabel} className={field + " max-w-52"} value={digits} onChange={(event) => setDigits(event.target.value as "western" | "indic")}>
+            <option value="western">{copy.digitsWestern}</option>
+            <option value="indic">{copy.digitsIndic}</option>
           </select>
         )}
       </div>
-      {busy && <p role="status" className="text-sm text-muted-foreground">Translating the whole CV… Your original is kept.</p>}
+      {busy && <p role="status" className="text-sm text-muted-foreground">{copy.translating}</p>}
       {applied && <AiNote />}
       {review && (
         <Review
-          title="Review translated CV"
+          title={copy.reviewTranslated}
           language={review.target}
           before={contentText(cv.content[review.target])}
           after={contentText(review.result)}
@@ -123,11 +128,11 @@ export function TranslationCard({ cv, apply }: { cv: CV; apply: (patch: Partial<
       )}
       <Dialog open={confirm} onOpenChange={setConfirm}>
         <DialogContent>
-          <DialogTitle>Replace existing translation?</DialogTitle>
-          <DialogDescription>The {review?.target === "ar" ? "Arabic" : "English"} content will be replaced. The source CV stays unchanged.</DialogDescription>
+          <DialogTitle>{copy.replaceTitle}</DialogTitle>
+          <DialogDescription>{copy.replaceBody(review?.target === "ar" ? "ar" : "en")}</DialogDescription>
           <div className="mt-4 flex gap-2">
-            <Button onClick={accept}>Replace translated content</Button>
-            <Button variant="outline" onClick={() => setConfirm(false)}>Keep existing content</Button>
+            <Button onClick={accept}>{copy.replace}</Button>
+            <Button variant="outline" onClick={() => setConfirm(false)}>{copy.keep}</Button>
           </div>
         </DialogContent>
       </Dialog>
@@ -136,6 +141,8 @@ export function TranslationCard({ cv, apply }: { cv: CV; apply: (patch: Partial<
 }
 
 export function SummaryTool({ cv, apply }: { cv: CV; apply: (summary: string) => void }) {
+  const { locale } = useLocale();
+  const copy = aiToolsCopy(locale);
   const { busy, run } = useAiRun();
   const [mode, setMode] = useState<(typeof summaryModes)[number]>("More impactful");
   const [result, setResult] = useState<{ before: string; after: string } | null>(null);
@@ -150,18 +157,19 @@ export function SummaryTool({ cv, apply }: { cv: CV; apply: (summary: string) =>
   return (
     <div className="mb-3 space-y-2">
       <div className="flex flex-wrap gap-2">
-        <select aria-label="Summary rewrite style" value={mode} className={field + " max-w-48"} onChange={(event) => setMode(event.target.value as typeof mode)}>
-          {summaryModes.map((item) => <option key={item}>{item}</option>)}
+        <select aria-label={copy.summaryStyle} value={mode} className={field + " max-w-48"} onChange={(event) => setMode(event.target.value as typeof mode)}>
+          {summaryModes.map((item) => <option key={item} value={item}>{copy.modes[item]}</option>)}
         </select>
-        <AiButton busy={busy} disabled={!cv.summary.trim()} onClick={go}>{builderCopy(useLocale().locale).improveAi}</AiButton>
+        <AiButton busy={busy} disabled={!cv.summary.trim()} onClick={go}>{builderCopy(locale).improveAi}</AiButton>
       </div>
       {applied && <AiNote />}
-      {result && <Review title="Review summary" language={cv.cvLanguage} before={result.before} after={result.after} accept={() => { apply(result.after); setApplied(true); setResult(null); }} retry={() => { setResult(null); go(); }} discard={() => setResult(null)} />}
+      {result && <Review title={copy.reviewSummary} language={cv.cvLanguage} before={result.before} after={result.after} accept={() => { apply(result.after); setApplied(true); setResult(null); }} retry={() => { setResult(null); go(); }} discard={() => setResult(null)} />}
     </div>
   );
 }
 
 export function BulletsTool({ language, role, apply }: { language: "en" | "ar"; role: CvContent["experience"][number]; apply: (bullets: string) => void }) {
+  const copy = aiToolsCopy(useLocale().locale);
   const { busy, run } = useAiRun();
   const [result, setResult] = useState<{ before: string; after: string } | null>(null);
   const [applied, setApplied] = useState(false);
@@ -174,14 +182,16 @@ export function BulletsTool({ language, role, apply }: { language: "en" | "ar"; 
   };
   return (
     <div>
-      <AiButton busy={busy} disabled={!role.title.trim()} onClick={go}>{role.bullets.trim() ? "Improve bullets" : "Generate bullets"}</AiButton>
+      <AiButton busy={busy} disabled={!role.title.trim()} onClick={go}>{role.bullets.trim() ? copy.improveBullets : copy.generateBullets}</AiButton>
       {applied && <AiNote />}
-      {result && <Review title="Review experience bullets" language={language} before={result.before} after={result.after} accept={() => { apply(result.after); setApplied(true); setResult(null); }} retry={() => { setResult(null); go(); }} discard={() => setResult(null)} />}
+      {result && <Review title={copy.reviewBullets} language={language} before={result.before} after={result.after} accept={() => { apply(result.after); setApplied(true); setResult(null); }} retry={() => { setResult(null); go(); }} discard={() => setResult(null)} />}
     </div>
   );
 }
 
 export function SkillsTool({ cv, apply }: { cv: CV; apply: (skills: string) => void }) {
+  const { locale } = useLocale();
+  const copy = aiToolsCopy(locale);
   const { busy, run } = useAiRun();
   const [result, setResult] = useState<{ hard: string[]; soft: string[]; extras: string[] } | null>(null);
   const go = () => {
@@ -190,12 +200,12 @@ export function SkillsTool({ cv, apply }: { cv: CV; apply: (skills: string) => v
   const existing = cv.skills.split(/[,،\n]/).map((item) => item.trim()).filter(Boolean);
   return (
     <div className="mb-3 space-y-3">
-      <AiButton busy={busy} disabled={!cv.headline.trim()} onClick={go}>{builderCopy(useLocale().locale).suggestSkills}</AiButton>
+      <AiButton busy={busy} disabled={!cv.headline.trim()} onClick={go}>{builderCopy(locale).suggestSkills}</AiButton>
       {result && (
         <div dir={cv.cvLanguage === "ar" ? "rtl" : "ltr"}>
           {(["hard", "soft", "extras"] as const).map((group) => (
             <div key={group} className="mb-3">
-              <h4 className="mb-2 text-xs font-semibold">{group === "hard" ? "Hard skills" : group === "soft" ? "Soft skills" : "UAE-relevant extras"}</h4>
+              <h4 className="mb-2 text-xs font-semibold">{group === "hard" ? copy.hardSkills : group === "soft" ? copy.softSkills : copy.extraSkills}</h4>
               <div className="flex flex-wrap gap-2">
                 {result[group].map((skill) => (
                   <Button key={skill} variant="outline" size="sm" className="h-auto max-w-full whitespace-normal" disabled={existing.includes(skill)} onClick={() => apply([...existing, skill].join(", "))}><Plus className="size-3 shrink-0" />{skill}</Button>
@@ -213,12 +223,14 @@ export function SkillsTool({ cv, apply }: { cv: CV; apply: (skills: string) => v
 type DraftShape = { headline: string; summary: string; skills: string[]; bullets: string[] };
 
 export function AiDraftCard({ cv, apply }: { cv: CV; apply: (patch: Partial<CV>) => void }) {
+  const { locale } = useLocale();
+  const copy = aiToolsCopy(locale);
   const { busy, run } = useAiRun();
   const [role, setRole] = useState(cv.headline);
   const [industry, setIndustry] = useState(cv.sector || suggestSector(cv.headline)?.en || uaeSectors[0]!.en);
   const [sectorManual, setSectorManual] = useState(false);
   const [years, setYears] = useState("");
-  const [seniority, setSeniority] = useState("Senior");
+  const [seniority, setSeniority] = useState<(typeof seniorityLevels)[number]>("Senior");
   const [keywords, setKeywords] = useState("");
   const [result, setResult] = useState<DraftShape | null>(null);
   const [parts, setParts] = useState(["headline", "summary", "skills", "bullets"]);
@@ -248,32 +260,32 @@ export function AiDraftCard({ cv, apply }: { cv: CV; apply: (patch: Partial<CV>)
   };
   return (
     <section className="space-y-4 border-b border-border px-2 py-6 sm:px-6">
-      <h3 className="flex items-center gap-2 font-display text-xl"><Sparkles className="size-5" />{builderCopy(useLocale().locale).draftAi}</h3>
+      <h3 className="flex items-center gap-2 font-display text-xl"><Sparkles className="size-5" />{builderCopy(locale).draftAi}</h3>
       <div className="grid gap-3 sm:grid-cols-2">
-        <input aria-label="Target role" className={field} value={role} onChange={(event) => setRole(event.target.value)} placeholder="Target role" />
+        <input aria-label={copy.targetRole} className={field} value={role} onChange={(event) => setRole(event.target.value)} placeholder={copy.targetRole} />
         <SectorPicker value={industry} jobTitle={role} onManual={() => setSectorManual(true)} onChange={setIndustry} />
-        <input aria-label="Years of experience" className={field} value={years} onChange={(event) => setYears(event.target.value)} placeholder="Years of experience" />
-        <select aria-label="Seniority" className={field} value={seniority} onChange={(event) => setSeniority(event.target.value)}>{["Entry level", "Mid-level", "Senior", "Manager", "Director", "Executive"].map((item) => <option key={item}>{item}</option>)}</select>
+        <input aria-label={copy.years} className={field} value={years} onChange={(event) => setYears(event.target.value)} placeholder={copy.years} />
+        <select aria-label={copy.seniority} className={field} value={seniority} onChange={(event) => setSeniority(event.target.value as typeof seniority)}>{seniorityLevels.map((item) => <option key={item} value={item}>{copy.seniorityOptions[item]}</option>)}</select>
       </div>
-      <textarea aria-label="Key achievements notes" className={field} value={keywords} onChange={(event) => setKeywords(event.target.value)} placeholder="Key achievements and facts" />
-      <AiButton busy={busy} disabled={!role.trim()} onClick={go}>{builderCopy(useLocale().locale).draftAi}</AiButton>
+      <textarea aria-label={copy.achievementsLabel} className={field} value={keywords} onChange={(event) => setKeywords(event.target.value)} placeholder={copy.achievements} />
+      <AiButton busy={busy} disabled={!role.trim()} onClick={go}>{builderCopy(locale).draftAi}</AiButton>
       {applied && <AiNote />}
       {result && (
         <Dialog open onOpenChange={(open) => { if (!open) setResult(null); }}>
           <DialogContent className="max-h-[85dvh] max-w-2xl overflow-y-auto">
-            <DialogTitle>Choose draft sections</DialogTitle>
-            <DialogDescription>Only selected sections will be applied.</DialogDescription>
+            <DialogTitle>{copy.chooseParts}</DialogTitle>
+            <DialogDescription>{copy.choosePartsHint}</DialogDescription>
             {(["headline", "summary", "skills", "bullets"] as const).map((part) => (
               <div key={part} className="mt-3">
-                <label className="flex gap-2 font-semibold capitalize"><input type="checkbox" checked={parts.includes(part)} onChange={(event) => setParts((current) => event.target.checked ? [...current, part] : current.filter((item) => item !== part))} />{part}</label>
+                <label className="flex gap-2 font-semibold"><input type="checkbox" checked={parts.includes(part)} onChange={(event) => setParts((current) => event.target.checked ? [...current, part] : current.filter((item) => item !== part))} />{copy.parts[part]}</label>
                 <p dir={cv.cvLanguage === "ar" ? "rtl" : "ltr"} className="mt-2 whitespace-pre-wrap text-sm">{Array.isArray(result[part]) ? result[part].join("\n") : result[part]}</p>
               </div>
             ))}
             <AiNote />
             <div className="mt-4 flex flex-wrap gap-2">
-              <Button disabled={!parts.length} onClick={accept}>Apply selected parts</Button>
-              <Button variant="outline" onClick={() => { setResult(null); go(); }}>Try again</Button>
-              <Button variant="ghost" onClick={() => setResult(null)}>Discard</Button>
+              <Button disabled={!parts.length} onClick={accept}>{copy.applyParts}</Button>
+              <Button variant="outline" onClick={() => { setResult(null); go(); }}>{copy.retry}</Button>
+              <Button variant="ghost" onClick={() => setResult(null)}>{copy.discard}</Button>
             </div>
           </DialogContent>
         </Dialog>
@@ -283,6 +295,8 @@ export function AiDraftCard({ cv, apply }: { cv: CV; apply: (patch: Partial<CV>)
 }
 
 export function AtsTool({ cv, apply }: { cv: CV; apply: (patch: Partial<CV>) => void }) {
+  const { locale } = useLocale();
+  const copy = aiToolsCopy(locale);
   const { busy, run } = useAiRun();
   const [job, setJob] = useState("");
   const [result, setResult] = useState<{ score: number; overview: string; matchedKeywords: string[]; missingKeywords: string[]; summary: string; skills: string[]; experience: { id: string; bullets: string[] }[] } | null>(null);
@@ -293,19 +307,19 @@ export function AtsTool({ cv, apply }: { cv: CV; apply: (patch: Partial<CV>) => 
   };
   return (
     <section className="space-y-3 border-b border-border px-2 py-6 sm:px-6">
-      <h3 className="font-display text-xl">{builderCopy(useLocale().locale).matchJob}</h3>
-      <textarea aria-label="Job description" className={field} rows={5} value={job} onChange={(event) => setJob(event.target.value)} placeholder="Paste the job description" />
-      <AiButton busy={busy} disabled={job.trim().length < 20} onClick={go}>Match this job</AiButton>
+      <h3 className="font-display text-xl">{builderCopy(locale).matchJob}</h3>
+      <textarea aria-label={copy.jobDescription} className={field} rows={5} value={job} onChange={(event) => setJob(event.target.value)} placeholder={copy.pasteJob} />
+      <AiButton busy={busy} disabled={job.trim().length < 20} onClick={go}>{copy.matchThisJob}</AiButton>
       {result && (
         <div className="space-y-3 rounded-xl bg-sand-50 p-4 text-sm" dir={cv.cvLanguage === "ar" ? "rtl" : "ltr"}>
           <p className="font-display text-3xl">{result.score}</p>
           <p>{result.overview}</p>
-          <p><span className="font-semibold">Covered: </span>{result.matchedKeywords.join(", ")}</p>
-          <p><span className="font-semibold">Missing: </span>{result.missingKeywords.join(", ")}</p>
+          <p><span className="font-semibold">{copy.covered}</span>{result.matchedKeywords.join(", ")}</p>
+          <p><span className="font-semibold">{copy.missing}</span>{result.missingKeywords.join(", ")}</p>
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" onClick={() => apply({ summary: result.summary })}>Use summary</Button>
-            <Button size="sm" variant="outline" onClick={() => apply({ skills: result.skills.join(", ") })}>Use skills</Button>
-            <Button size="sm" variant="outline" onClick={() => apply({ experience: cv.experience.map((item) => { const next = result.experience.find((row) => row.id === item.id); return next ? { ...item, bullets: next.bullets.join("\n") } : item; }) })}>Use bullets</Button>
+            <Button size="sm" onClick={() => apply({ summary: result.summary })}>{copy.useSummary}</Button>
+            <Button size="sm" variant="outline" onClick={() => apply({ skills: result.skills.join(", ") })}>{copy.useSkills}</Button>
+            <Button size="sm" variant="outline" onClick={() => apply({ experience: cv.experience.map((item) => { const next = result.experience.find((row) => row.id === item.id); return next ? { ...item, bullets: next.bullets.join("\n") } : item; }) })}>{copy.useBullets}</Button>
           </div>
           <AiNote />
         </div>
@@ -315,6 +329,8 @@ export function AtsTool({ cv, apply }: { cv: CV; apply: (patch: Partial<CV>) => 
 }
 
 export function CvImport({ cv, apply }: { cv: CV; apply: (patch: Partial<CV>) => void }) {
+  const { locale } = useLocale();
+  const copy = aiToolsCopy(locale);
   const input = useRef<HTMLInputElement>(null);
   const { busy, run } = useAiRun();
   const [result, setResult] = useState<Partial<CV> | null>(null);
@@ -346,13 +362,13 @@ export function CvImport({ cv, apply }: { cv: CV; apply: (patch: Partial<CV>) =>
     <section className="space-y-2 px-2 sm:px-6">
       <Button variant="outline" disabled={busy} onClick={() => input.current?.click()}>
         {busy ? <LoaderCircle className="size-4 animate-spin" /> : <Upload className="size-4" />}
-        {busy ? (useLocale().locale === "ar" ? "جارٍ قراءة السيرة…" : "Reading CV…") : builderCopy(useLocale().locale).importCv}
+        {busy ? copy.reading : builderCopy(locale).importCv}
       </Button>
-      <input ref={input} aria-label="Existing CV file" type="file" accept=".pdf,.docx,.txt,application/pdf,text/plain" hidden onChange={(event) => { const file = event.target.files?.[0]; if (file) upload(file); event.target.value = ""; }} />
+      <input ref={input} aria-label={copy.existingFile} type="file" accept=".pdf,.docx,.txt,application/pdf,text/plain" hidden onChange={(event) => { const file = event.target.files?.[0]; if (file) upload(file); event.target.value = ""; }} />
       {applied && <AiNote />}
       {result && (
         <Review
-          title="Review imported CV"
+          title={copy.reviewImported}
           language={cv.cvLanguage}
           before={contentText(cv.content[cv.cvLanguage])}
           after={contentText({ ...cv.content[cv.cvLanguage], ...result, experience: result.experience ?? [], education: result.education ?? [], languages: result.languages ?? [] })}
