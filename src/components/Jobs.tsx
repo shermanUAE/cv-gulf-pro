@@ -1,4 +1,4 @@
-import { lazy, Suspense, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { SiteFooter, SiteHeader, PhotoBanner } from "./SiteHeader";
 import { Button } from "./ui/button";
 import { postAi } from "../lib/ai-client";
@@ -87,6 +87,11 @@ export function Jobs() {
       page,
     };
   }
+
+  useEffect(() => {
+    const shell = document.getElementById("jobs-lcp-shell");
+    if (shell) shell.hidden = true;
+  }, []);
 
   async function search(next = role) {
     setBusy(true);
