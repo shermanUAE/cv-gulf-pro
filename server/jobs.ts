@@ -2,7 +2,7 @@ import { z } from "zod";
 import { grokJson, extractJsonText } from "./grok.js";
 import { json, post, rateLimit } from "./http.js";
 import { readCurrentUser } from "./auth.js";
-import { checkRateLimit, hashIdentifier } from "./ratelimit.js";
+import { hashIdentifier } from "./ratelimit.js";
 import { AiError } from "../src/lib/ai-schemas.js";
 import { aggregateJobs, normaliseSearchQuery } from "./job-aggregator.js";
 import { jobsConfigured } from "./job-adapters.js";
@@ -108,25 +108,55 @@ const searchJobsPost = post(SearchInput, async (data) =>
   searchLiveJobs(data.role, data.emirate, data.limit, data.description, data),
 );
 
+const jobSearchHits = new Map<string, number>();
+
+function jobSearchClientIp(request: Request) {
+  return (
+    request.headers.get("x-vercel-forwarded-for")?.split(",")[0]?.trim() ||
+    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+    request.headers.get("x-real-ip") ||
+    "local"
+  );
+}
+
+async function incrementJobSearchCounter(key: string) {
+  const url = process.env.UPSTASH_REDIS_REST_URL?.replace(/\/$/, "");
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN;
+  if (url && token) {
+    const response = await fetch(url, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify(["INCR", key]),
+      signal: AbortSignal.timeout(2500),
+    });
+    if (!response.ok) throw new AiError(503, "guard_failed", "Our service is temporarily unavailable. Please try again in a moment.");
+    const payload = (await response.json()) as { result?: unknown };
+    const count = Number(payload.result ?? 0);
+    if (count === 1) {
+      await fetch(url, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify(["EXPIRE", key, 10 * 60 + 10]),
+        signal: AbortSignal.timeout(2500),
+      });
+    }
+    return count;
+  }
+  const next = (jobSearchHits.get(key) ?? 0) + 1;
+  jobSearchHits.set(key, next);
+  return next;
+}
+
 async function limitJobSearch(request: Request) {
   await rateLimit(request);
-  const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || request.headers.get("x-real-ip") || "local";
-  const ipLimit = await checkRateLimit({
-    purpose: "anon_api",
-    identifier: hashIdentifier(`jobs:${ip}`),
-    limit: 60,
-    windowSeconds: 10 * 60,
-  });
-  if (!ipLimit.allowed) throw new AiError(429, "rate_limit", "Too many requests. Please wait a few minutes and try again.");
+  const bucket = Math.floor(Date.now() / (10 * 60 * 1000));
+  const ip = jobSearchClientIp(request);
+  const ipCount = await incrementJobSearchCounter(`cvgulf:jobs:rl:ip:${hashIdentifier(ip)}:${bucket}`);
+  if (ipCount > 60) throw new AiError(429, "rate_limit", "Too many requests. Please wait a few minutes and try again.");
   const user = await readCurrentUser(request);
   if (user) {
-    const userLimit = await checkRateLimit({
-      purpose: "anon_api",
-      identifier: hashIdentifier(`jobs-user:${user.id}`),
-      limit: 60,
-      windowSeconds: 10 * 60,
-    });
-    if (!userLimit.allowed) throw new AiError(429, "rate_limit", "Too many requests. Please wait a few minutes and try again.");
+    const userCount = await incrementJobSearchCounter(`cvgulf:jobs:rl:user:${hashIdentifier(user.id)}:${bucket}`);
+    if (userCount > 60) throw new AiError(429, "rate_limit", "Too many requests. Please wait a few minutes and try again.");
   }
 }
 
@@ -168,15 +198,16 @@ export async function searchJobsRoute(request: Request): Promise<Response> {
       },
     });
   }
-  const user = await readCurrentUser(request);
-  if (user) {
-    const userLimit = await checkRateLimit({
-      purpose: "anon_api",
-      identifier: hashIdentifier(`jobs-user:${user.id}`),
-      limit: 60,
-      windowSeconds: 10 * 60,
-    });
-    if (!userLimit.allowed) return json({ error: "Too many requests. Please wait a few minutes and try again.", code: "rate_limit" }, 429);
+  try {
+    const user = await readCurrentUser(request);
+    if (user) {
+      const bucket = Math.floor(Date.now() / (10 * 60 * 1000));
+      const userCount = await incrementJobSearchCounter(`cvgulf:jobs:rl:user:${hashIdentifier(user.id)}:${bucket}`);
+      if (userCount > 60) return json({ error: "Too many requests. Please wait a few minutes and try again.", code: "rate_limit" }, 429);
+    }
+  } catch (error) {
+    if (error instanceof AiError) return json({ error: error.message, code: error.code }, error.status);
+    throw error;
   }
   return searchJobsPost(request);
 }
