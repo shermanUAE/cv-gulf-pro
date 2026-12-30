@@ -112,7 +112,7 @@ export const joobleAdapter: JobAdapter = {
         keywords: query.keywords,
         location: locationFor(query),
         page: 1,
-        ResultOnPage: Math.min(20, Math.max(query.limit, 10)),
+        ResultOnPage: 20,
         companysearch: false,
       }),
       signal,
