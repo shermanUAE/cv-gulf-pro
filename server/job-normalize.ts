@@ -145,6 +145,7 @@ export function sourceLabel(value: string): string {
   if (host.includes("jooble")) return "Jooble";
   if (host.includes("google")) return "Google for Jobs";
   if (host.includes("ziprecruiter")) return "ZipRecruiter";
+  if (host === "web" || host.includes("firecrawl")) return "Web";
   return raw.replace(/\.(com|ae|org).*$/i, "").replace(/^\w/, (letter) => letter.toUpperCase());
 }
 

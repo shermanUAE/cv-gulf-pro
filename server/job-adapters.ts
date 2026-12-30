@@ -7,11 +7,12 @@ import {
   parseSalary,
   sourceLabel,
 } from "./job-normalize.js";
+import { boardNameFromUrl, isIndividualUaePosting, stripTags, uaeMention } from "./job-posting.js";
 import { COUNTRY_META, type AggregatedJob, type JobAdapter, type JobSearchQuery } from "./job-types.js";
 
 function timeoutMs() {
   const raw = Number(process.env.JOBS_SOURCE_TIMEOUT_MS ?? 8000);
-  return Number.isFinite(raw) && raw >= 200 ? raw : 8000;
+  return Number.isFinite(raw) && raw >= 50 ? raw : 8000;
 }
 
 export function sourceTimeoutMs() {
@@ -140,22 +141,6 @@ export const joobleAdapter: JobAdapter = {
   },
 };
 
-function jsearchDatePosted(recency: JobSearchQuery["recency"]) {
-  if (recency === "24h") return "today";
-  if (recency === "3d") return "3days";
-  if (recency === "7d") return "week";
-  if (recency === "30d") return "month";
-  return "all";
-}
-
-function jsearchEmployment(jobType: JobSearchQuery["jobType"]) {
-  if (jobType === "full-time") return "FULLTIME";
-  if (jobType === "part-time") return "PARTTIME";
-  if (jobType === "contract") return "CONTRACTOR";
-  if (jobType === "internship") return "INTERN";
-  return "";
-}
-
 export const jsearchAdapter: JobAdapter = {
   id: "jsearch",
   label: "Google for Jobs",
@@ -168,11 +153,8 @@ export const jsearchAdapter: JobAdapter = {
       country: COUNTRY_META[query.country].iso,
       page: "1",
       num_pages: "1",
-      date_posted: jsearchDatePosted(query.recency),
+      date_posted: "all",
     });
-    const employment = jsearchEmployment(query.jobType);
-    if (employment) params.set("employment_types", employment);
-    if (query.jobType === "remote") params.set("work_from_home", "true");
     const response = await fetch(`https://jsearch.p.rapidapi.com/search?${params.toString()}`, {
       method: "GET",
       headers: {
@@ -217,10 +199,138 @@ export const jsearchAdapter: JobAdapter = {
   },
 };
 
-export const JOB_ADAPTERS: JobAdapter[] = [joobleAdapter, jsearchAdapter];
+const LINKEDIN_UA =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
+
+export function parseLinkedInCards(html: string, countryHint: JobSearchQuery["country"] = "UAE"): AggregatedJob[] {
+  const jobs: AggregatedJob[] = [];
+  const cards = html.split(/data-entity-urn="urn:li:jobPosting:/).slice(1);
+  for (const card of cards) {
+    const id = card.split('"')[0]?.trim();
+    if (!id || !/^\d+$/.test(id)) continue;
+    const title = stripTags(card.match(/base-search-card__title">([\s\S]*?)<\/h3>/)?.[1] ?? "");
+    const company = stripTags(card.match(/base-search-card__subtitle">([\s\S]*?)<\/h4>/)?.[1] ?? "");
+    const location = stripTags(card.match(/job-search-card__location">([\s\S]*?)<\/span>/)?.[1] ?? "");
+    const salary = stripTags(card.match(/job-search-card__salary-info">([\s\S]*?)<\/span>/)?.[1] ?? "");
+    const posted = card.match(/datetime="(\d{4}-\d{2}-\d{2})"/)?.[1] ?? "";
+    if (!title) continue;
+    if (countryHint === "UAE" && location && !uaeMention.test(location)) continue;
+    const mapped = baseJob({
+      title,
+      company,
+      location,
+      applyUrl: `https://www.linkedin.com/jobs/view/${id}/`,
+      source: "LinkedIn",
+      snippet: [company, location, posted ? `Posted ${posted}` : ""].filter(Boolean).join(" · "),
+      salaryRaw: salary,
+      postedAt: posted || null,
+      countryHint,
+    });
+    if (mapped) jobs.push(mapped);
+  }
+  return jobs;
+}
+
+export const linkedInAdapter: JobAdapter = {
+  id: "linkedin",
+  label: "LinkedIn",
+  configured: () => true,
+  async search(query, signal) {
+    const location = locationFor(query);
+    const url =
+      "https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search?keywords=" +
+      encodeURIComponent(query.keywords) +
+      "&location=" +
+      encodeURIComponent(location) +
+      "&start=0";
+    const response = await fetch(url, {
+      headers: { "User-Agent": LINKEDIN_UA, "Accept-Language": "en-US,en;q=0.9", Accept: "text/html" },
+      signal,
+    });
+    if (response.status === 429) throw new Error("linkedin_429");
+    if (!response.ok) throw new Error(`linkedin_${response.status}`);
+    const html = await response.text();
+    if (!html.includes("jobPosting") && html.trim().startsWith("{")) throw new Error("malformed");
+    return parseLinkedInCards(html, query.country);
+  },
+};
+
+type RawRow = { url?: string; title?: string; description?: string };
+
+async function runFirecrawlQuery(key: string, query: string, limit: number, signal: AbortSignal) {
+  const response = await fetch("https://api.firecrawl.dev/v2/search", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ query, limit }),
+    signal,
+  });
+  if (response.status === 429) throw new Error("firecrawl_429");
+  if (!response.ok) throw new Error(`firecrawl_${response.status}`);
+  const payload = asRecord(await readJson(response));
+  if (!payload) throw new Error("malformed");
+  const data = payload.data;
+  const rows = Array.isArray(data) ? data : Array.isArray(asRecord(data)?.web) ? (asRecord(data)?.web as RawRow[]) : null;
+  if (!rows) throw new Error("malformed");
+  return rows as RawRow[];
+}
+
+function companyFromTitle(title: string) {
+  const hiring = title.match(/^(.+?)\s+hiring\s+(.+)$/i);
+  if (hiring) return { company: hiring[1]!.trim(), title: hiring[2]!.trim() };
+  const atMatch = title.match(/^(.{3,}?)\s+at\s+([^|]+)$/i);
+  if (atMatch) return { company: atMatch[2]!.trim(), title: atMatch[1]!.trim() };
+  return { company: "", title };
+}
+
+export const firecrawlAdapter: JobAdapter = {
+  id: "firecrawl",
+  label: "Web",
+  configured: () => Boolean(process.env.FIRECRAWL_API_KEY?.trim()),
+  async search(query, signal) {
+    const key = process.env.FIRECRAWL_API_KEY?.trim();
+    if (!key) return [];
+    const place = query.country === "UAE" && query.emirate && !/united arab emirates|^uae$/i.test(query.emirate)
+      ? query.emirate
+      : query.country === "UAE"
+        ? 'Dubai OR "Abu Dhabi" OR UAE'
+        : locationFor(query);
+    const q1 = `${query.keywords} ${place} site:linkedin.com/jobs/view OR site:ae.indeed.com/viewjob`;
+    const q2 = `${query.keywords} ${place} site:bayt.com/en/uae/jobs OR site:gulftalent.com/uae/jobs OR site:naukrigulf.com OR site:glassdoor.ae/job-listing`;
+    const rows = [...(await runFirecrawlQuery(key, q1, 20, signal))];
+    if (rows.length < 5) rows.push(...(await runFirecrawlQuery(key, q2, 10, signal)));
+    const jobs: AggregatedJob[] = [];
+    const seen = new Set<string>();
+    for (const item of rows) {
+      const url = item.url?.trim() ?? "";
+      const title = item.title?.trim() ?? "";
+      if (!url || !title || seen.has(url)) continue;
+      if (query.country === "UAE" && !isIndividualUaePosting({ url, title, snippet: item.description ?? "" })) continue;
+      if (query.country !== "UAE" && !/^https?:\/\//i.test(url)) continue;
+      seen.add(url);
+      const split = companyFromTitle(title);
+      const mapped = baseJob({
+        title: split.title,
+        company: split.company,
+        location: item.description ?? place,
+        applyUrl: url,
+        source: boardNameFromUrl(url),
+        snippet: item.description ?? "",
+        countryHint: query.country,
+      });
+      if (mapped) jobs.push(mapped);
+    }
+    return jobs;
+  },
+};
+
+export const JOB_ADAPTERS: JobAdapter[] = [linkedInAdapter, firecrawlAdapter, joobleAdapter, jsearchAdapter];
 
 export function configuredAdapters() {
   return JOB_ADAPTERS.filter((adapter) => adapter.configured());
+}
+
+export function skippedAdapters() {
+  return JOB_ADAPTERS.filter((adapter) => !adapter.configured());
 }
 
 export function jobsConfigured() {

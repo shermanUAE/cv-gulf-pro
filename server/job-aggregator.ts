@@ -1,17 +1,29 @@
-import { configuredAdapters, jobsConfigured, sourceTimeoutMs } from "./job-adapters.js";
+import { configuredAdapters, skippedAdapters, sourceTimeoutMs } from "./job-adapters.js";
 import { applyJobFilters } from "./job-filters.js";
 import { collapse, dedupeJobs, parseCountry } from "./job-normalize.js";
-import type { AggregatedJob, JobSearchQuery, RecencyFilter, JobTypeFilter } from "./job-types.js";
+import type { AggregatedJob, JobAdapter, JobSearchQuery, RecencyFilter, JobTypeFilter } from "./job-types.js";
+
+export type SourceStatus = "ok" | "error" | "skipped" | "cached";
+
+export type SourceSummary = {
+  id: string;
+  label: string;
+  count: number;
+  status: SourceStatus;
+  latencyMs: number;
+  error?: string;
+};
 
 export type AggregatorResult = {
   jobs: AggregatedJob[];
   cached: boolean;
   sourcesTried: string[];
   sourcesFailed: string[];
+  sources: SourceSummary[];
 };
 
 const memoryCache = new Map<string, { expiresAt: number; value: AggregatedJob[] }>();
-const inFlight = new Map<string, Promise<AggregatorResult>>();
+const inFlight = new Map<string, Promise<AggregatedJob[]>>();
 const MAX_MEMORY_ENTRIES = 500;
 
 export function jobsCacheTtlSeconds() {
@@ -59,18 +71,21 @@ export function normaliseSearchQuery(input: {
   };
 }
 
+export function normalisedQueryKey(query: JobSearchQuery) {
+  const filters = [
+    `country=${query.country.toLowerCase()}`,
+    `emirate=${collapse(query.emirate) || "any"}`,
+    `phrase=${collapse(query.keywords).slice(0, 100)}`,
+  ].sort();
+  return filters.join("|");
+}
+
+export function providerCacheKey(provider: string, query: JobSearchQuery) {
+  return `cvgulf:jobs:v5:${provider}:${normalisedQueryKey(query)}`;
+}
+
 export function cacheKeyFor(query: JobSearchQuery) {
-  return [
-    "cvgulf:jobs:v4",
-    collapse(query.keywords).slice(0, 100),
-    query.country,
-    collapse(query.emirate) || "any",
-    query.recency || "any",
-    query.jobType || "any",
-    query.salaryMin ?? "any",
-    collapse(query.source) || "any",
-    query.limit,
-  ].join(":");
+  return providerCacheKey("all", query);
 }
 
 async function redisCommand(command: (string | number)[]) {
@@ -112,7 +127,44 @@ function setMemory(key: string, value: AggregatedJob[]) {
   memoryCache.set(key, { expiresAt: Date.now() + jobsCacheTtlSeconds() * 1000, value });
 }
 
-async function runAdapter(adapter: ReturnType<typeof configuredAdapters>[number], query: JobSearchQuery) {
+function logSource(summary: SourceSummary, phrase: string) {
+  console.info(
+    JSON.stringify({
+      event: "job_search_source",
+      source: summary.id,
+      count: summary.count,
+      latencyMs: summary.latencyMs,
+      status: summary.status,
+      error: summary.error ?? null,
+      phrase: phrase.slice(0, 120),
+    }),
+  );
+}
+
+async function readProviderCache(key: string): Promise<AggregatedJob[] | null> {
+  const memHit = getMemory(key);
+  if (memHit) return memHit;
+  const rawCached = await redisCommand(["GET", key]);
+  if (typeof rawCached === "string" && rawCached) {
+    try {
+      const parsed = JSON.parse(rawCached) as AggregatedJob[];
+      if (Array.isArray(parsed)) {
+        setMemory(key, parsed);
+        return parsed;
+      }
+    } catch {
+      // Ignore corrupt cache entries.
+    }
+  }
+  return null;
+}
+
+async function writeProviderCache(key: string, jobs: AggregatedJob[]) {
+  setMemory(key, jobs);
+  await redisCommand(["SET", key, JSON.stringify(jobs), "EX", jobsCacheTtlSeconds()]);
+}
+
+async function runAdapter(adapter: JobAdapter, query: JobSearchQuery) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), sourceTimeoutMs());
   try {
@@ -122,57 +174,94 @@ async function runAdapter(adapter: ReturnType<typeof configuredAdapters>[number]
   }
 }
 
-export async function aggregateJobs(query: JobSearchQuery): Promise<AggregatorResult> {
-  if (!jobsConfigured()) {
-    return { jobs: [], cached: false, sourcesTried: [], sourcesFailed: [] };
-  }
-  const key = cacheKeyFor(query);
-  const memHit = getMemory(key);
-  if (memHit) return { jobs: memHit, cached: true, sourcesTried: [], sourcesFailed: [] };
-
-  const rawCached = await redisCommand(["GET", key]);
-  if (typeof rawCached === "string" && rawCached) {
-    try {
-      const parsed = JSON.parse(rawCached) as AggregatedJob[];
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        setMemory(key, parsed);
-        return { jobs: parsed, cached: true, sourcesTried: [], sourcesFailed: [] };
-      }
-    } catch {
-      // Ignore corrupt cache entries.
-    }
+async function loadProvider(adapter: JobAdapter, query: JobSearchQuery): Promise<{ jobs: AggregatedJob[]; summary: SourceSummary }> {
+  const started = Date.now();
+  const key = providerCacheKey(adapter.id, query);
+  const cached = await readProviderCache(key);
+  if (cached) {
+    const summary: SourceSummary = {
+      id: adapter.id,
+      label: adapter.label,
+      count: cached.length,
+      status: "cached",
+      latencyMs: Date.now() - started,
+    };
+    logSource(summary, query.keywords);
+    return { jobs: cached, summary };
   }
 
   const existing = inFlight.get(key);
-  if (existing) return existing;
-
-  const task = (async (): Promise<AggregatorResult> => {
-    const adapters = configuredAdapters();
-    const settled = await Promise.allSettled(adapters.map((adapter) => runAdapter(adapter, query)));
-    const collected: AggregatedJob[] = [];
-    const sourcesFailed: string[] = [];
-    settled.forEach((result, index) => {
-      const adapter = adapters[index]!;
-      if (result.status === "fulfilled") collected.push(...result.value);
-      else sourcesFailed.push(adapter.id);
-    });
-    const jobs = applyJobFilters(dedupeJobs(collected), query).slice(0, query.limit);
-    if (jobs.length > 0) {
-      setMemory(key, jobs);
-      await redisCommand(["SET", key, JSON.stringify(jobs), "EX", jobsCacheTtlSeconds()]);
-    }
-    return {
-      jobs,
-      cached: false,
-      sourcesTried: adapters.map((adapter) => adapter.id),
-      sourcesFailed,
+  if (existing) {
+    const jobs = await existing;
+    const summary: SourceSummary = {
+      id: adapter.id,
+      label: adapter.label,
+      count: jobs.length,
+      status: "cached",
+      latencyMs: Date.now() - started,
     };
-  })();
+    logSource(summary, query.keywords);
+    return { jobs, summary };
+  }
 
+  const task = (async () => {
+    const jobs = await runAdapter(adapter, query);
+    await writeProviderCache(key, jobs);
+    return jobs;
+  })();
   inFlight.set(key, task);
   try {
-    return await task;
+    const jobs = await task;
+    const summary: SourceSummary = {
+      id: adapter.id,
+      label: adapter.label,
+      count: jobs.length,
+      status: "ok",
+      latencyMs: Date.now() - started,
+    };
+    logSource(summary, query.keywords);
+    return { jobs, summary };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "error";
+    const summary: SourceSummary = {
+      id: adapter.id,
+      label: adapter.label,
+      count: 0,
+      status: "error",
+      latencyMs: Date.now() - started,
+      error: message.slice(0, 80),
+    };
+    logSource(summary, query.keywords);
+    return { jobs: [], summary };
   } finally {
     inFlight.delete(key);
   }
+}
+
+export async function aggregateJobs(query: JobSearchQuery): Promise<AggregatorResult> {
+  const adapters = configuredAdapters();
+  const skipped = skippedAdapters().map((adapter) => {
+    const summary: SourceSummary = {
+      id: adapter.id,
+      label: adapter.label,
+      count: 0,
+      status: "skipped",
+      latencyMs: 0,
+    };
+    logSource(summary, query.keywords);
+    return summary;
+  });
+
+  const settled = await Promise.all(adapters.map((adapter) => loadProvider(adapter, query)));
+  const collected = settled.flatMap((item) => item.jobs);
+  const sources = [...settled.map((item) => item.summary), ...skipped];
+  const jobs = applyJobFilters(dedupeJobs(collected), query).slice(0, query.limit);
+  const sourcesFailed = sources.filter((item) => item.status === "error").map((item) => item.id);
+  return {
+    jobs,
+    cached: settled.length > 0 && settled.every((item) => item.summary.status === "cached"),
+    sourcesTried: adapters.map((adapter) => adapter.id),
+    sourcesFailed,
+    sources,
+  };
 }

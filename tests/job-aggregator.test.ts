@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { jsearchAdapter, joobleAdapter } from "../server/job-adapters";
-import { aggregateJobs, cacheKeyFor, normaliseSearchQuery, resetJobCacheForTests } from "../server/job-aggregator";
+import { firecrawlAdapter, jsearchAdapter, joobleAdapter, linkedInAdapter, parseLinkedInCards } from "../server/job-adapters";
+import { aggregateJobs, normaliseSearchQuery, providerCacheKey, resetJobCacheForTests } from "../server/job-aggregator";
+import { searchLiveJobs } from "../server/jobs";
 import { applyJobFilters } from "../server/job-filters";
 import { dedupeJobs, detectVisaSponsorship, inferPlace, parseSalary } from "../server/job-normalize";
 import type { AggregatedJob, JobSearchQuery } from "../server/job-types";
@@ -133,6 +134,65 @@ describe("job adapters", () => {
     globalThis.fetch = vi.fn(async () => new Response("not-json", { status: 200 })) as typeof fetch;
     await expect(jsearchAdapter.search(query, AbortSignal.timeout(1000))).rejects.toThrow(/malformed/);
   });
+
+  it("maps a successful LinkedIn guest response", async () => {
+    const html = `
+      <div data-entity-urn="urn:li:jobPosting:391122">
+        <h3 class="base-search-card__title">English Teacher</h3>
+        <h4 class="base-search-card__subtitle">Gulf School</h4>
+        <span class="job-search-card__location">Dubai, United Arab Emirates</span>
+        <time datetime="2026-12-28"></time>
+      </div>`;
+    globalThis.fetch = vi.fn(async () => new Response(html, { status: 200 })) as typeof fetch;
+    const jobs = await linkedInAdapter.search(query, AbortSignal.timeout(1000));
+    expect(jobs).toHaveLength(1);
+    expect(jobs[0]?.source).toBe("LinkedIn");
+    expect(jobs[0]?.applyUrl).toContain("/jobs/view/391122");
+    expect(parseLinkedInCards(html)[0]?.company).toBe("Gulf School");
+  });
+
+  it("times out a hanging LinkedIn guest request", async () => {
+    globalThis.fetch = vi.fn(hangUntilAbort) as typeof fetch;
+    await expect(linkedInAdapter.search(query, AbortSignal.timeout(50))).rejects.toThrow();
+  });
+
+  it("rejects a malformed LinkedIn guest response", async () => {
+    globalThis.fetch = vi.fn(async () => new Response("{not-html", { status: 200 })) as typeof fetch;
+    await expect(linkedInAdapter.search(query, AbortSignal.timeout(1000))).rejects.toThrow(/malformed/);
+  });
+
+  it("maps a successful Firecrawl response and badges the original board", async () => {
+    process.env.FIRECRAWL_API_KEY = "firecrawl-test-key";
+    globalThis.fetch = vi.fn(async () =>
+      jsonResponse({
+        data: {
+          web: [
+            {
+              url: "https://www.linkedin.com/jobs/view/391122",
+              title: "Gulf School hiring English Teacher in Dubai",
+              description: "Dubai, United Arab Emirates",
+            },
+          ],
+        },
+      }),
+    ) as typeof fetch;
+    const jobs = await firecrawlAdapter.search(query, AbortSignal.timeout(1000));
+    expect(jobs.length).toBeGreaterThan(0);
+    expect(jobs[0]?.source).toBe("LinkedIn");
+    expect(jobs[0]?.applyUrl).toContain("linkedin.com/jobs/view/391122");
+  });
+
+  it("times out a hanging Firecrawl request", async () => {
+    process.env.FIRECRAWL_API_KEY = "firecrawl-test-key";
+    globalThis.fetch = vi.fn(hangUntilAbort) as typeof fetch;
+    await expect(firecrawlAdapter.search(query, AbortSignal.timeout(50))).rejects.toThrow();
+  });
+
+  it("rejects a malformed Firecrawl payload", async () => {
+    process.env.FIRECRAWL_API_KEY = "firecrawl-test-key";
+    globalThis.fetch = vi.fn(async () => jsonResponse({ unexpected: true })) as typeof fetch;
+    await expect(firecrawlAdapter.search(query, AbortSignal.timeout(1000))).rejects.toThrow(/malformed/);
+  });
 });
 
 describe("normalisation, dedupe, filters, and cache", () => {
@@ -141,6 +201,7 @@ describe("normalisation, dedupe, filters, and cache", () => {
   beforeEach(() => {
     process.env.JOOBLE_API_KEY = "jooble-test-key";
     process.env.RAPIDAPI_KEY = "rapid-test-key";
+    delete process.env.FIRECRAWL_API_KEY;
     resetJobCacheForTests();
   });
 
@@ -148,6 +209,7 @@ describe("normalisation, dedupe, filters, and cache", () => {
     globalThis.fetch = originalFetch;
     delete process.env.JOOBLE_API_KEY;
     delete process.env.RAPIDAPI_KEY;
+    delete process.env.FIRECRAWL_API_KEY;
     delete process.env.UPSTASH_REDIS_REST_URL;
     delete process.env.UPSTASH_REDIS_REST_TOKEN;
     resetJobCacheForTests();
@@ -247,6 +309,7 @@ describe("normalisation, dedupe, filters, and cache", () => {
   it("returns a cache miss then a cache hit for the same query", async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
+      if (url.includes("linkedin.com/jobs-guest")) return new Response("", { status: 200 });
       if (url.includes("jooble.org")) return jsonResponse(joobleSuccess);
       if (url.includes("jsearch.p.rapidapi.com")) return jsonResponse(jsearchSuccess);
       return jsonResponse({});
@@ -255,11 +318,19 @@ describe("normalisation, dedupe, filters, and cache", () => {
     const first = await aggregateJobs(query);
     expect(first.cached).toBe(false);
     expect(first.jobs.length).toBeGreaterThan(0);
-    const callsAfterMiss = fetchMock.mock.calls.length;
-    const second = await aggregateJobs(query);
+    const callsAfterMiss = fetchMock.mock.calls.filter((call) => !String(call[0]).includes("redis")).length;
+    const second = await aggregateJobs({ ...query, recency: "7d", jobType: "full-time", source: "Indeed" });
     expect(second.cached).toBe(true);
-    expect(second.jobs).toHaveLength(first.jobs.length);
-    expect(fetchMock.mock.calls.length).toBe(callsAfterMiss);
+    expect(fetchMock.mock.calls.filter((call) => String(call[0]).includes("jsearch.p.rapidapi.com")).length).toBe(1);
+    expect(callsAfterMiss).toBeGreaterThan(0);
+  });
+
+  it("normalises cache keys so equivalent queries share a provider cache", () => {
+    const left = providerCacheKey("jsearch", normaliseSearchQuery({ role: "  Teacher   Dubai ", country: "uae", emirate: "Dubai", recency: "7d", limit: 10 }));
+    const right = providerCacheKey("jsearch", normaliseSearchQuery({ role: "teacher dubai", country: "UAE", emirate: "dubai", jobType: "full-time", limit: 20 }));
+    expect(left).toBe(right);
+    expect(left).toContain("cvgulf:jobs:v5:jsearch:");
+    expect(left).toContain("phrase=teacher dubai");
   });
 
   it("reads a Redis cache hit before calling adapters", async () => {
@@ -297,6 +368,54 @@ describe("normalisation, dedupe, filters, and cache", () => {
     const result = await aggregateJobs(query);
     expect(result.cached).toBe(true);
     expect(result.jobs[0]?.title).toBe("Cached Teacher");
-    expect(cacheKeyFor(normaliseSearchQuery({ role: "teacher", emirate: "Dubai", country: "UAE", limit: 10 }))).toContain("cvgulf:jobs:v4");
+  });
+
+  it("keeps LinkedIn and Firecrawl results when only the Firecrawl key is set", async () => {
+    delete process.env.JOOBLE_API_KEY;
+    delete process.env.RAPIDAPI_KEY;
+    process.env.FIRECRAWL_API_KEY = "firecrawl-test-key";
+    const html = `
+      <div data-entity-urn="urn:li:jobPosting:111">
+        <h3 class="base-search-card__title">English Teacher</h3>
+        <h4 class="base-search-card__subtitle">Gulf School</h4>
+        <span class="job-search-card__location">Dubai, United Arab Emirates</span>
+      </div>`;
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("linkedin.com/jobs-guest")) return new Response(html, { status: 200 });
+      if (url.includes("api.firecrawl.dev")) {
+        return jsonResponse({
+          data: [{ url: "https://ae.indeed.com/viewjob?jk=abc123", title: "Math Teacher", description: "Dubai, UAE" }],
+        });
+      }
+      return jsonResponse({});
+    }) as typeof fetch;
+    const result = await searchLiveJobs("teacher", "Dubai", 10, "", { country: "UAE" });
+    expect(result.mode).toBe("live");
+    expect(result.jobs.some((job) => job.sources.includes("LinkedIn") || job.source === "LinkedIn")).toBe(true);
+    expect(result.jobs.some((job) => job.applyUrl.includes("indeed.com"))).toBe(true);
+    expect(result.sources?.some((item) => item.id === "linkedin" && item.status === "ok")).toBe(true);
+    expect(result.sources?.some((item) => item.id === "firecrawl" && item.status === "ok")).toBe(true);
+    expect(result.sources?.some((item) => item.id === "jsearch" && item.status === "skipped")).toBe(true);
+  });
+
+  it("keeps other sources when one adapter fails or times out", async () => {
+    process.env.JOBS_SOURCE_TIMEOUT_MS = "80";
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("jsearch.p.rapidapi.com")) return hangUntilAbort(input, init);
+      if (url.includes("jooble.org")) return jsonResponse({ unexpected: true });
+      if (url.includes("linkedin.com/jobs-guest")) {
+        return new Response(
+          `<div data-entity-urn="urn:li:jobPosting:222"><h3 class="base-search-card__title">Science Teacher</h3><h4 class="base-search-card__subtitle">Marina School</h4><span class="job-search-card__location">Dubai, UAE</span></div>`,
+          { status: 200 },
+        );
+      }
+      return jsonResponse({});
+    }) as typeof fetch;
+    const result = await aggregateJobs(query);
+    expect(result.jobs.some((job) => job.title === "Science Teacher")).toBe(true);
+    expect(result.sourcesFailed).toEqual(expect.arrayContaining(["jooble", "jsearch"]));
+    delete process.env.JOBS_SOURCE_TIMEOUT_MS;
   });
 });

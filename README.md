@@ -28,7 +28,7 @@ Copy `.env.example` to `.env` for local development, and set the same variables 
 | `RAPIDAPI_KEY` | For live job search | RapidAPI key for JSearch (`jsearch.p.rapidapi.com`). |
 | `JOBS_CACHE_TTL_SECONDS` | No | Redis/memory cache TTL for job search. Defaults to 10800 (3 hours). |
 | `JOBS_SOURCE_TIMEOUT_MS` | No | Per-source timeout. Defaults to 8000. |
-| `FIRECRAWL_API_KEY` | For networking events | Used by networking event search. Job search uses Jooble and JSearch. |
+| `FIRECRAWL_API_KEY` | For live job search and networking events | Blank skips the web-search adapter. LinkedIn guest search still runs. |
 | `WHATSAPP_ACCESS_TOKEN` | For WhatsApp alerts | Meta Cloud API token. |
 | `WHATSAPP_PHONE_NUMBER_ID` | For WhatsApp alerts | Meta sender phone number id. |
 | `WHATSAPP_TEMPLATE_NAME` | For WhatsApp alerts | Approved template name. |
@@ -56,9 +56,9 @@ When the merchant account is ready:
 
 ### Job search
 
-`POST /api/jobs/search` and `POST /api/jobs/match` query Jooble (`JOOBLE_API_KEY`) and JSearch on RapidAPI (`RAPIDAPI_KEY`) in parallel. Missing keys skip that adapter. Adzuna is unused because its official country list has no Gulf coverage. Bayt, GulfTalent, NaukriGulf, Dubizzle, and Indeed AE are not scraped: each site's terms disallow automated collection.
+`POST /api/jobs/search` and `POST /api/jobs/match` run LinkedIn guest search, Firecrawl (`FIRECRAWL_API_KEY`), Jooble (`JOOBLE_API_KEY`), and JSearch (`RAPIDAPI_KEY`) in parallel. LinkedIn needs no key. Missing keys skip that adapter. Each provider's raw results are cached by normalised query and country, so filter changes do not spend another API call. Adzuna is unused because its official country list has no Gulf coverage.
 
-With no job API key, both routes return `jobsConfigured: false`, `mode: "setup"`, and `jobs: []`. Do not add sample jobs in that branch.
+Do not add sample jobs when every source returns nothing.
 
 ### Meta WhatsApp Business Cloud API
 
