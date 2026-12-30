@@ -164,7 +164,7 @@ export async function searchJobsRoute(request: Request): Promise<Response> {
       status: 200,
       headers: {
         "content-type": "application/json; charset=utf-8",
-        "cache-control": result.jobs.length > 0 ? "public, s-maxage=900, stale-while-revalidate=1800" : "no-store",
+        "cache-control": "no-store",
       },
     });
   }
