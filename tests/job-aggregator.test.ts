@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { firecrawlAdapter, jsearchAdapter, joobleAdapter, linkedInAdapter, parseLinkedInCards } from "../server/job-adapters";
 import { aggregateJobs, normaliseSearchQuery, providerCacheKey, resetJobCacheForTests } from "../server/job-aggregator";
-import { searchLiveJobs } from "../server/jobs";
+import { searchJobsRoute, searchLiveJobs } from "../server/jobs";
+import { resetRateLimitMemoryForTests } from "../server/ratelimit";
 import { applyJobFilters } from "../server/job-filters";
 import { dedupeJobs, detectVisaSponsorship, inferPlace, parseSalary } from "../server/job-normalize";
 import type { AggregatedJob, JobSearchQuery } from "../server/job-types";
@@ -417,5 +418,91 @@ describe("normalisation, dedupe, filters, and cache", () => {
     expect(result.jobs.some((job) => job.title === "Science Teacher")).toBe(true);
     expect(result.sourcesFailed).toEqual(expect.arrayContaining(["jooble", "jsearch"]));
     delete process.env.JOBS_SOURCE_TIMEOUT_MS;
+  });
+
+  it("returns the other providers' jobs to both concurrent callers when one provider fails", async () => {
+    let releaseJooble: (() => void) | undefined;
+    const joobleGate = new Promise<void>((resolve) => {
+      releaseJooble = resolve;
+    });
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("jooble.org")) {
+        await joobleGate;
+        return jsonResponse({ unexpected: true });
+      }
+      if (url.includes("jsearch.p.rapidapi.com")) return jsonResponse(jsearchSuccess);
+      if (url.includes("linkedin.com/jobs-guest")) {
+        return new Response(
+          `<div data-entity-urn="urn:li:jobPosting:333"><h3 class="base-search-card__title">History Teacher</h3><h4 class="base-search-card__subtitle">Gulf School</h4><span class="job-search-card__location">Dubai, UAE</span></div>`,
+          { status: 200 },
+        );
+      }
+      return jsonResponse({});
+    }) as typeof fetch;
+    const first = searchJobsRoute(
+      new Request("http://local/api/jobs/search", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-forwarded-for": "203.0.113.10" },
+        body: JSON.stringify({ role: "teacher", emirate: "Dubai", country: "UAE", limit: 10 }),
+      }),
+    );
+    const second = searchJobsRoute(
+      new Request("http://local/api/jobs/search", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-forwarded-for": "203.0.113.11" },
+        body: JSON.stringify({ role: "teacher", emirate: "Dubai", country: "UAE", limit: 10 }),
+      }),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    releaseJooble?.();
+    const [a, b] = await Promise.all([first, second]);
+    expect(a.status).toBe(200);
+    expect(b.status).toBe(200);
+    const bodyA = (await a.json()) as { jobs: { title: string }[] };
+    const bodyB = (await b.json()) as { jobs: { title: string }[] };
+    expect(bodyA.jobs.some((job) => job.title === "History Teacher" || job.title === "Math Teacher")).toBe(true);
+    expect(bodyB.jobs.some((job) => job.title === "History Teacher" || job.title === "Math Teacher")).toBe(true);
+  });
+
+  it("rate-limits GET /api/jobs/search", async () => {
+    resetRateLimitMemoryForTests();
+    resetJobCacheForTests();
+    globalThis.fetch = vi.fn(async () => new Response("", { status: 200 })) as typeof fetch;
+    let last = 200;
+    for (let i = 0; i < 61; i += 1) {
+      const response = await searchJobsRoute(
+        new Request("http://local/api/jobs/search?role=teacher&emirate=Dubai", {
+          headers: { "x-forwarded-for": "203.0.113.77" },
+        }),
+      );
+      last = response.status;
+      if (last === 429) break;
+    }
+    expect(last).toBe(429);
+  });
+
+  it("caps paid providers and still returns free-source jobs", async () => {
+    process.env.JSEARCH_DAILY_CAP = "0";
+    process.env.JOOBLE_DAILY_CAP = "0";
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("jsearch.p.rapidapi.com") || url.includes("jooble.org")) {
+        throw new Error("paid provider should be capped");
+      }
+      if (url.includes("linkedin.com/jobs-guest")) {
+        return new Response(
+          `<div data-entity-urn="urn:li:jobPosting:444"><h3 class="base-search-card__title">Art Teacher</h3><h4 class="base-search-card__subtitle">Studio School</h4><span class="job-search-card__location">Dubai, UAE</span></div>`,
+          { status: 200 },
+        );
+      }
+      return jsonResponse({});
+    }) as typeof fetch;
+    const result = await aggregateJobs(query);
+    expect(result.jobs.some((job) => job.title === "Art Teacher")).toBe(true);
+    expect(result.sources.some((item) => item.id === "jsearch" && item.status === "capped")).toBe(true);
+    expect(result.sources.some((item) => item.id === "jooble" && item.status === "capped")).toBe(true);
+    delete process.env.JSEARCH_DAILY_CAP;
+    delete process.env.JOOBLE_DAILY_CAP;
   });
 });

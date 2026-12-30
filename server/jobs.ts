@@ -1,6 +1,9 @@
 import { z } from "zod";
 import { grokJson, extractJsonText } from "./grok.js";
-import { json, post } from "./http.js";
+import { json, post, rateLimit } from "./http.js";
+import { readCurrentUser } from "./auth.js";
+import { checkRateLimit, hashIdentifier } from "./ratelimit.js";
+import { AiError } from "../src/lib/ai-schemas.js";
 import { aggregateJobs, normaliseSearchQuery } from "./job-aggregator.js";
 import { jobsConfigured } from "./job-adapters.js";
 import type { AggregatedJob } from "./job-types.js";
@@ -105,8 +108,36 @@ const searchJobsPost = post(SearchInput, async (data) =>
   searchLiveJobs(data.role, data.emirate, data.limit, data.description, data),
 );
 
+async function limitJobSearch(request: Request) {
+  await rateLimit(request);
+  const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || request.headers.get("x-real-ip") || "local";
+  const ipLimit = await checkRateLimit({
+    purpose: "anon_api",
+    identifier: hashIdentifier(`jobs:${ip}`),
+    limit: 60,
+    windowSeconds: 10 * 60,
+  });
+  if (!ipLimit.allowed) throw new AiError(429, "rate_limit", "Too many requests. Please wait a few minutes and try again.");
+  const user = await readCurrentUser(request);
+  if (user) {
+    const userLimit = await checkRateLimit({
+      purpose: "anon_api",
+      identifier: hashIdentifier(`jobs-user:${user.id}`),
+      limit: 60,
+      windowSeconds: 10 * 60,
+    });
+    if (!userLimit.allowed) throw new AiError(429, "rate_limit", "Too many requests. Please wait a few minutes and try again.");
+  }
+}
+
 export async function searchJobsRoute(request: Request): Promise<Response> {
   if (request.method === "GET") {
+    try {
+      await limitJobSearch(request);
+    } catch (error) {
+      if (error instanceof AiError) return json({ error: error.message, code: error.code }, error.status);
+      throw error;
+    }
     const params = new URL(request.url).searchParams;
     const parsed = parseSearchInput({
       role: params.get("role") ?? "",
@@ -136,6 +167,16 @@ export async function searchJobsRoute(request: Request): Promise<Response> {
         "cache-control": result.jobs.length > 0 ? "public, s-maxage=900, stale-while-revalidate=1800" : "no-store",
       },
     });
+  }
+  const user = await readCurrentUser(request);
+  if (user) {
+    const userLimit = await checkRateLimit({
+      purpose: "anon_api",
+      identifier: hashIdentifier(`jobs-user:${user.id}`),
+      limit: 60,
+      windowSeconds: 10 * 60,
+    });
+    if (!userLimit.allowed) return json({ error: "Too many requests. Please wait a few minutes and try again.", code: "rate_limit" }, 429);
   }
   return searchJobsPost(request);
 }
