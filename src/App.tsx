@@ -72,6 +72,17 @@ function DocumentTitle() {
 }
 
 function RouteFallback() {
+  const jobs = typeof window !== "undefined" && window.location.pathname === "/jobs";
+  if (jobs) {
+    return (
+      <div className="min-h-screen bg-sand-50" aria-busy="true">
+        <div className="h-16 border-b border-border bg-background" />
+        <div className="jobs-page-banner">
+          <div className="min-h-[248px] bg-navy-950 lg:min-h-[272px]" />
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="min-h-screen bg-sand-50" aria-busy="true">
       <div className="h-16 border-b border-border bg-background" />

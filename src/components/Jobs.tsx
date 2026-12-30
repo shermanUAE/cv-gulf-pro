@@ -91,10 +91,15 @@ export function Jobs() {
   useEffect(() => {
     const shell = document.getElementById("jobs-lcp-shell");
     if (!shell) return;
-    shell.classList.add("is-fading");
-    const timer = window.setTimeout(() => {
-      shell.hidden = true;
-    }, 180);
+    let timer = 0;
+    const hide = () => {
+      shell.classList.add("is-fading");
+      timer = window.setTimeout(() => {
+        shell.hidden = true;
+      }, 180);
+    };
+    if (document.fonts?.ready) void document.fonts.ready.then(hide);
+    else hide();
     return () => window.clearTimeout(timer);
   }, []);
 
