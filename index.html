@@ -9,19 +9,14 @@
       content="Build a recruiter-ready UAE CV in English or Arabic, search live UAE jobs, benchmark 25-sector salaries, and practise live mock interviews — 49 AED once-off Lifetime Access."
     />
     <link rel="canonical" href="https://www.cvgulfpro.com/" />
-    <link id="home-hero-preload" rel="preload" as="image" href="/images/hero-slider/01-emirates-palace-480.avif" type="image/avif" fetchpriority="high" imagesrcset="/images/hero-slider/01-emirates-palace-480.avif 480w, /images/hero-slider/01-emirates-palace-640.avif 640w" imagesizes="100vw" />
     <script>
       (function () {
-        if (location.pathname !== "/jobs") return;
-        var home = document.getElementById("home-hero-preload");
-        if (home) home.remove();
-        var link = document.createElement("link");
-        link.rel = "preload";
-        link.as = "image";
-        link.href = "/images/dubai-difc-parallax.webp";
-        link.type = "image/webp";
-        link.setAttribute("fetchpriority", "high");
-        document.head.appendChild(link);
+        var path = location.pathname;
+        if (path === "/jobs") {
+          document.write('<link rel="preload" as="image" href="/images/dubai-difc-parallax.webp" type="image/webp" fetchpriority="high">');
+        } else if (path === "/" || path === "") {
+          document.write('<link rel="preload" as="image" href="/images/hero-slider/01-emirates-palace-480.avif" type="image/avif" fetchpriority="high" imagesrcset="/images/hero-slider/01-emirates-palace-480.avif 480w, /images/hero-slider/01-emirates-palace-640.avif 640w" imagesizes="100vw">');
+        }
       })();
     </script>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
