@@ -48,10 +48,10 @@
       .jobs-lcp-banner img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0.5; }
       .jobs-lcp-banner .shade { position: absolute; inset: 0; background: linear-gradient(to bottom, rgba(0,0,0,.75), rgba(2,6,23,.7), #020617); }
       .jobs-lcp-banner .inner { position: relative; max-width: 72rem; margin: 0 auto; padding: 4rem 1.5rem; }
-      .jobs-lcp-banner h1 { margin: 0; font-size: 2.25rem; font-weight: 500; line-height: 1.15; font-family: Newsreader, "IBM Plex Sans Arabic", ui-serif, Georgia, serif; }
+      .jobs-lcp-banner .jobs-lcp-title { margin: 0; font-size: 2.25rem; font-weight: 500; line-height: 1.15; font-family: Newsreader, "IBM Plex Sans Arabic", ui-serif, Georgia, serif; }
       .jobs-lcp-banner p { margin: 1rem 0 0; max-width: 42rem; color: rgba(251, 250, 247, 0.8); }
-      @media (min-width: 1024px) { .jobs-lcp-banner h1 { font-size: 3rem; } }
-      html[dir="rtl"] .jobs-lcp-banner h1,
+      @media (min-width: 1024px) { .jobs-lcp-banner .jobs-lcp-title { font-size: 3rem; } }
+      html[dir="rtl"] .jobs-lcp-banner .jobs-lcp-title,
       html[dir="rtl"] .jobs-lcp-banner p { font-family: "IBM Plex Sans Arabic", Newsreader, ui-sans-serif, system-ui, sans-serif; }
     </style>
   </head>
@@ -76,7 +76,7 @@
           '<header class="jobs-lcp-banner">' +
           '<img src="/images/dubai-difc-parallax.webp" alt="" width="1600" height="900" fetchpriority="high" decoding="sync">' +
           '<div class="shade"></div>' +
-          '<div class="inner"><h1 id="jobs-lcp-title"></h1><p id="jobs-lcp-lede"></p></div>' +
+          '<div class="inner"><div class="jobs-lcp-title" id="jobs-lcp-title"></div><p id="jobs-lcp-lede"></p></div>' +
           "</header>";
         document.body.insertBefore(shell, document.body.firstChild);
         document.getElementById("jobs-lcp-title").textContent = locale === "ar" ? "وظائف الخليج المباشرة" : "Live Gulf Jobs";
