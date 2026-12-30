@@ -1,71 +1,57 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowRight, Camera, CameraOff, Check, ChevronDown, Crown, Lock, Mic, MicOff, PhoneOff, RotateCcw, Send, Sparkles, Timer, Trophy, Volume2, VolumeX } from "lucide-react";
+import { ArrowRight, Check, Crown, Download, Lock, Mic, MicOff, RotateCcw, Send, SkipForward, Sparkles, Timer, Trophy, Volume2 } from "lucide-react";
 import { toast } from "sonner";
+import { InterviewAvatar } from "./InterviewAvatar";
 import { MembershipModal } from "./MembershipModal";
 import { SiteFooter, SiteHeader } from "./SiteHeader";
+import { loadDraftState } from "../lib/drafts";
+import { deliverFile } from "../lib/export/download";
+import { generateInterviewPdf } from "../lib/export/interview-pdf";
+import { useLocale } from "../lib/i18n";
+import { nextAvatarState, prefersReducedMotion, type InterviewerState } from "../lib/interview-avatar";
+import { mergeTranscript, pickVoice, recognitionCtor, recognitionLang, speechSynthesisAvailable, type Recognition } from "../lib/interview-speech";
+import { listSavedCvs } from "../lib/library";
 import { uaeSectors } from "../lib/options";
+import { interviewCopy } from "../lib/page-copy";
 import { useAuth } from "../lib/session";
 import { turnstileHeaders } from "../lib/turnstile";
-import { useLocale } from "../lib/i18n";
-import { interviewCopy } from "../lib/page-copy";
+import type { CV } from "../lib/builder-model";
 
-const CALL_SECONDS = 300;
-const AVATAR = "/images/mock-interviewer-avatar.jpg";
+const QUESTION_SECONDS = 120;
+const MAIN_QUESTIONS = 8;
 const levels = ["Fresher", "Mid-Career", "Senior", "Executive"] as const;
 type Level = (typeof levels)[number];
-type Line = { role: "interviewer" | "candidate"; text: string };
-type Status = "connecting" | "speaking" | "listening" | "thinking" | "recording";
-type Report = {
+
+type Scorecard = {
   overallScore: number;
-  verdict: string;
-  scores: { communication: number; starEvidence: number; industryDepth: number; uaeReadiness: number };
+  band: string;
   strengths: string[];
-  improvements: string[];
-  nextSteps: string[];
+  fixes: string[];
+  practicePlan: string;
+  questions: {
+    question: string;
+    answer: string;
+    wordCount: number;
+    shortAnswer: boolean;
+    scores: { relevance: number; structure: number; specificity: number; communication: number; roleFit: number };
+    strong: string;
+    missing: string;
+    modelAnswer: string;
+  }[];
 };
 
-type RecResult = { isFinal: boolean; 0: { transcript: string } };
-type RecEvent = { resultIndex: number; results: ArrayLike<RecResult> };
-type Recognition = {
-  lang: string;
-  continuous: boolean;
-  interimResults: boolean;
-  start(): void;
-  stop(): void;
-  abort(): void;
-  onresult: ((event: RecEvent) => void) | null;
-  onend: (() => void) | null;
-  onerror: ((event: { error: string }) => void) | null;
-};
-
-function recognitionCtor(): (new () => Recognition) | null {
-  if (typeof window === "undefined") return null;
-  const w = window as unknown as { SpeechRecognition?: new () => Recognition; webkitSpeechRecognition?: new () => Recognition };
-  return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
-}
-
-const malePatterns = [
-  /Microsoft (Guy|Andrew|Christopher|Eric|Brian|Davis|Roger|Steffan|Jason|Tony).*Online/i,
-  /Google UK English Male/i,
-  /Microsoft (David|Mark|George|Ryan)/i,
-  /^(Daniel|Alex|Aaron|Arthur|Fred|Tom|Evan|Reed|Rishi|Oliver|Gordon|Lee|Nathan)\b/i,
-  /\bmale\b/i,
-];
-
-function pickVoice(): { voice: SpeechSynthesisVoice | null; male: boolean } {
-  if (typeof window === "undefined" || !("speechSynthesis" in window)) return { voice: null, male: false };
-  const voices = window.speechSynthesis.getVoices().filter((voice) => /^en(-|_|$)/i.test(voice.lang));
-  for (const pattern of malePatterns) {
-    const match = voices.find((voice) => pattern.test(voice.name) && !/female/i.test(voice.name));
-    if (match) return { voice: match, male: true };
-  }
-  return { voice: voices.find((voice) => /en-US/i.test(voice.lang)) ?? voices[0] ?? null, male: false };
-}
+type Item = { kind: "main" | "followup"; question: string; answer: string };
 
 function clock(seconds: number) {
   const s = Math.max(0, Math.ceil(seconds));
   return String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0");
+}
+
+function cvSummaryFrom(cv: CV | null): string {
+  if (!cv) return "";
+  const experience = cv.experience.map((row) => `${row.title} · ${row.company} · ${row.period}\n${row.bullets}`).join("\n\n");
+  return [cv.fullName, cv.headline, cv.targetRole, cv.summary, cv.skills, experience].filter(Boolean).join("\n\n").slice(0, 3500);
 }
 
 async function callApi<T>(body: Record<string, unknown>): Promise<T> {
@@ -86,8 +72,6 @@ export function MockInterview() {
   if (!auth.user?.unlocked) return <LockedPreview />;
   return <Studio />;
 }
-
-/* ---------------------------------- Locked ---------------------------------- */
 
 function LockedPreview() {
   const auth = useAuth();
@@ -112,13 +96,6 @@ function LockedPreview() {
     }
   }
 
-  const sample = [
-    { label: copy.communication, value: 84 },
-    { label: copy.star, value: 72 },
-    { label: copy.industryDepth, value: 78 },
-    { label: copy.uaeReady, value: 88 },
-  ];
-
   return (
     <div className="min-h-screen bg-sand-50 text-navy-900">
       <SiteHeader />
@@ -135,75 +112,19 @@ function LockedPreview() {
               ))}
             </ul>
           </div>
-          <div className="relative">
-            <div className="relative aspect-video overflow-hidden rounded-3xl shadow-2xl ring-1 ring-white/10">
-              <img src={AVATAR} alt={copy.avatarAlt} className="h-full w-full object-cover" />
-              <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-black/30" />
-              <div className="absolute top-4 left-4 flex items-center gap-2">
-                <span className="flex items-center gap-1.5 rounded-full bg-red-600 px-2.5 py-1 text-[10px] font-bold tracking-widest text-white uppercase"><span className="size-1.5 animate-pulse rounded-full bg-white" /> {copy.live}</span>
-                <span className="rounded-full bg-black/50 px-2.5 py-1 text-[11px] font-semibold backdrop-blur">HD</span>
-              </div>
-              <span className="absolute top-4 right-4 rounded-full bg-black/55 px-3 py-1 font-mono text-sm font-semibold backdrop-blur">05:00</span>
-              <div className="absolute right-4 bottom-4 left-4 flex items-end justify-between gap-3">
-                <div>
-                  <p className="m-0 text-sm font-semibold">David Mercer</p>
-                  <p className="m-0 text-xs text-sand-50/70">{copy.aiRole}</p>
-                </div>
-                <div className="rounded-xl bg-black/55 px-3 py-2 text-xs backdrop-blur">{copy.sampleQuote}</div>
-              </div>
-            </div>
-            <div className="absolute -bottom-6 -left-2 hidden w-56 rounded-2xl bg-white p-4 text-navy-900 shadow-2xl sm:block">
-              <p className="m-0 text-[10px] font-semibold tracking-widest text-gold-700 uppercase">{copy.sampleScore}</p>
-              <p className="font-display m-0 mt-1 text-4xl">81<span className="text-base text-navy-900/50">/100</span></p>
-              <p className="m-0 text-xs font-semibold text-emerald-700">{copy.strongHire}</p>
-            </div>
-          </div>
+          <InterviewAvatar state="idle" reducedMotion={false} speakPulse={0.2} alt={copy.avatarAlt} stateLabel={copy.idle} />
         </div>
       </section>
-
       <main className="mx-auto grid max-w-6xl gap-8 px-6 py-14">
-        <section className="grid gap-6 lg:grid-cols-3">
-          <div className="rounded-3xl bg-white p-6 shadow-sm ring-1 ring-black/5">
-            <p className="text-[11px] font-semibold tracking-widest text-gold-700 uppercase">{copy.step1}</p>
-            <div className="mt-4 grid gap-3 opacity-80">
-              <div className="rounded-lg border border-navy-900/10 bg-sand-50 px-3 py-2.5 text-sm">Finance, Banking & Investments (DIFC / ADGM)</div>
-              <div className="rounded-lg border border-navy-900/10 bg-sand-50 px-3 py-2.5 text-sm">Relationship Manager</div>
-              <div className="grid grid-cols-4 gap-1 text-[11px]">{levels.map((item) => <span key={item} className={"rounded-md py-1.5 text-center " + (item === "Senior" ? "bg-navy-900 text-sand-50" : "bg-sand-100")}>{copy.levels[item]}</span>)}</div>
-            </div>
-          </div>
-          <div className="rounded-3xl bg-white p-6 shadow-sm ring-1 ring-black/5">
-            <p className="text-[11px] font-semibold tracking-widest text-gold-700 uppercase">{copy.step2}</p>
-            <div className="mt-4 flex items-center gap-4">
-              <div className="grid size-16 place-items-center rounded-full bg-navy-900 text-gold-500"><Timer className="size-7" /></div>
-              <p className="m-0 text-sm leading-relaxed text-navy-900/70">{copy.step2Body}</p>
-            </div>
-          </div>
-          <div className="rounded-3xl bg-white p-6 shadow-sm ring-1 ring-black/5">
-            <p className="text-[11px] font-semibold tracking-widest text-gold-700 uppercase">{copy.step3}</p>
-            <div className="mt-4 grid gap-2.5">
-              {sample.map((item) => (
-                <div key={item.label}>
-                  <div className="flex justify-between text-xs"><span>{item.label}</span><span className="font-semibold">{item.value}</span></div>
-                  <div className="mt-1 h-1.5 rounded-full bg-sand-100"><div className="h-full rounded-full bg-gold-600" style={{ width: item.value + "%" }} /></div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </section>
-
         <section className="relative overflow-hidden rounded-3xl bg-navy-950 p-8 text-center text-sand-50 shadow-xl ring-1 ring-gold-600/40 sm:p-12">
-          <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(197,164,126,0.18),transparent_60%)]" />
-          <div className="relative">
-            <Lock className="mx-auto size-8 text-gold-500" />
-            <p className="mt-4 text-[11px] font-semibold tracking-[0.25em] text-gold-500 uppercase">{copy.unlockEyebrow}</p>
-            <h2 className="font-display mx-auto mt-3 max-w-2xl text-3xl sm:text-5xl">{copy.unlockTitle}</h2>
-            <p className="mx-auto mt-4 max-w-xl text-sm text-sand-50/70">{copy.unlockBody}</p>
-            <button type="button" onClick={() => setOpen(true)} className="mt-8 inline-flex items-center gap-2 rounded-xl bg-gold-600 px-7 py-4 text-sm font-semibold text-navy-950 shadow-lg shadow-gold-600/25 transition-transform hover:scale-[1.02]">
-              {copy.unlockCta} <ArrowRight className="size-4" />
-            </button>
-            {!auth.user && <p className="mt-4 text-xs text-sand-50/60">{copy.freeAccount} <Link to="/signup?next=/mock-interview" className="font-semibold text-gold-500">{copy.signup}</Link> · <Link to="/login?next=/mock-interview" className="font-semibold text-gold-500">{copy.login}</Link>.</p>}
-            <p className="mt-6 text-xs text-sand-50/50">{copy.freeTools} <Link to="/toolkit" className="text-gold-500">{copy.toolkit}</Link> · <Link to="/applications" className="text-gold-500">{copy.applications}</Link></p>
-          </div>
+          <Lock className="mx-auto size-8 text-gold-500" />
+          <p className="mt-4 text-[11px] font-semibold tracking-[0.25em] text-gold-500 uppercase">{copy.unlockEyebrow}</p>
+          <h2 className="font-display mx-auto mt-3 max-w-2xl text-3xl sm:text-5xl">{copy.unlockTitle}</h2>
+          <p className="mx-auto mt-4 max-w-xl text-sm text-sand-50/70">{copy.unlockBody}</p>
+          <button type="button" onClick={() => setOpen(true)} className="mt-8 inline-flex items-center gap-2 rounded-xl bg-gold-600 px-7 py-4 text-sm font-semibold text-navy-950 shadow-lg shadow-gold-600/25">
+            {copy.unlockCta} <ArrowRight className="size-4" />
+          </button>
+          {!auth.user && <p className="mt-4 text-xs text-sand-50/60">{copy.freeAccount} <Link to="/signup?next=/mock-interview" className="font-semibold text-gold-500">{copy.signup}</Link> · <Link to="/login?next=/mock-interview" className="font-semibold text-gold-500">{copy.login}</Link>.</p>}
         </section>
       </main>
       <MembershipModal open={open} user={auth.user} busy={busy} error={error} onClose={() => setOpen(false)} onSubmit={(input) => void confirmAccess(input)} />
@@ -212,47 +133,62 @@ function LockedPreview() {
   );
 }
 
-/* ---------------------------------- Studio ---------------------------------- */
-
 function Studio() {
-  const copy = interviewCopy(useLocale().locale);
+  const { locale } = useLocale();
+  const copy = interviewCopy(locale);
+  const auth = useAuth();
   const [phase, setPhase] = useState<"setup" | "live" | "evaluating" | "report">("setup");
   const [sector, setSector] = useState(uaeSectors.find((item) => item.id === "finance")?.id ?? uaeSectors[0]!.id);
   const [custom, setCustom] = useState("");
   const [role, setRole] = useState("");
   const [level, setLevel] = useState<Level>("Mid-Career");
-  const [lines, setLines] = useState<Line[]>([]);
-  const [report, setReport] = useState<Report | null>(null);
+  const [cv, setCv] = useState<CV | null>(null);
+  const [cvNote, setCvNote] = useState<string | null>(null);
+  const [items, setItems] = useState<Item[]>([]);
+  const [report, setReport] = useState<Scorecard | null>(null);
   const [evalError, setEvalError] = useState<string | null>(null);
-  const [duration, setDuration] = useState(0);
   const [sessionId, setSessionId] = useState<string | null>(null);
+  const [plan, setPlan] = useState<{ greeting: string; questions: string[]; premiumVoice: boolean } | null>(null);
 
-  const industry = sector === "custom" ? custom.trim() : uaeSectors.find((item) => item.id === sector)?.en ?? "";
+  const industry = sector === "custom" ? custom.trim() : (locale === "ar" ? uaeSectors.find((item) => item.id === sector)?.ar : uaeSectors.find((item) => item.id === sector)?.en) ?? "";
   const titles = uaeSectors.find((item) => item.id === sector)?.titles ?? [];
+  const config = { industry, role: role.trim(), level, language: locale, cvSummary: cvSummaryFrom(cv) };
 
-  const config = { industry, role: role.trim(), level };
-
-  async function evaluate(transcript: Line[], seconds: number, activeSessionId = sessionId) {
-    setPhase("evaluating");
-    setEvalError(null);
-    setDuration(seconds);
-    try {
-      const result = await callApi<Report>({ action: "evaluate", ...config, sessionId: activeSessionId, messages: transcript });
-      setReport(result);
-      setPhase("report");
-    } catch (caught) {
-      setEvalError(caught instanceof Error ? caught.message : copy.scoreFail);
+  useEffect(() => {
+    let active = true;
+    const drafts = loadDraftState();
+    const draft = drafts.drafts.find((row) => row.id === drafts.activeId)?.cv ?? drafts.drafts[0]?.cv ?? null;
+    const apply = (next: CV | null) => {
+      if (!active || !next) return;
+      setCv(next);
+      const nextRole = next.targetRole || next.headline;
+      if (nextRole) setRole((current) => current || nextRole);
+      if (next.sector) {
+        const match = uaeSectors.find((item) => item.en === next.sector || item.ar === next.sector || item.id === next.sector);
+        if (match) setSector(match.id);
+      }
+      setCvNote(copy.usingCv);
+    };
+    apply(draft && (draft.headline || draft.targetRole || draft.summary) ? draft : null);
+    if (auth.user?.email) {
+      void listSavedCvs(auth.user.email).then((rows) => {
+        if (rows[0]?.cv) apply(rows[0].cv);
+      }).catch(() => undefined);
     }
-  }
+    return () => { active = false; };
+  }, [auth.user?.email, copy.usingCv]);
 
-  function begin() {
+  async function begin() {
     if (industry.length < 2) {
       toast.error(copy.needIndustry);
       return;
     }
-    // Unlock speech on iOS / Safari inside the click gesture.
+    if (role.trim().length < 2) {
+      toast.error(copy.needRole);
+      return;
+    }
     try {
-      if ("speechSynthesis" in window) {
+      if (speechSynthesisAvailable()) {
         const warm = new SpeechSynthesisUtterance(" ");
         warm.volume = 0;
         window.speechSynthesis.speak(warm);
@@ -260,10 +196,30 @@ function Studio() {
     } catch {
       /* speech optional */
     }
-    setLines([]);
-    setReport(null);
-    setSessionId(null);
     setPhase("live");
+    setReport(null);
+    setItems([]);
+    try {
+      const started = await callApi<{ sessionId: string; greeting: string; questions: string[]; premiumVoice?: boolean }>({ action: "start", ...config });
+      setSessionId(started.sessionId);
+      setPlan({ greeting: started.greeting, questions: started.questions, premiumVoice: Boolean(started.premiumVoice) });
+    } catch (caught) {
+      toast.error(caught instanceof Error ? caught.message : copy.interviewerError);
+      setPhase("setup");
+    }
+  }
+
+  async function evaluate(finalItems: Item[], activeSessionId = sessionId) {
+    setPhase("evaluating");
+    setEvalError(null);
+    setItems(finalItems);
+    try {
+      const result = await callApi<Scorecard>({ action: "evaluate", ...config, sessionId: activeSessionId, items: finalItems });
+      setReport(result);
+      setPhase("report");
+    } catch (caught) {
+      setEvalError(caught instanceof Error ? caught.message : copy.scoreFail);
+    }
   }
 
   return (
@@ -271,26 +227,26 @@ function Studio() {
       <SiteHeader />
       {phase === "setup" && (
         <section className="relative isolate overflow-hidden bg-navy-950 text-sand-50">
-          <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,rgba(197,164,126,0.22),transparent_55%)]" />
           <div className="relative mx-auto grid max-w-7xl items-center gap-10 px-6 py-12 lg:grid-cols-[1fr_1.1fr] lg:py-16">
             <div>
               <span className="inline-flex items-center gap-2 rounded-full bg-gold-600/20 px-3.5 py-1.5 text-[11px] font-bold tracking-widest text-gold-500 uppercase"><Crown className="size-3.5" /> {copy.memberRoom}</span>
               <h1 className="font-display mt-4 text-4xl font-medium sm:text-5xl">{copy.studioTitle}</h1>
               <p className="mt-3 max-w-xl text-sand-50/70">{copy.studioBody}</p>
+              {cvNote && <p className="mt-3 text-sm text-gold-500">{cvNote}</p>}
               <div className="mt-6 grid gap-4 rounded-3xl bg-white/5 p-5 ring-1 ring-white/10 sm:p-6">
                 <label className="grid gap-1.5 text-xs font-semibold tracking-wide text-sand-50/60 uppercase">{copy.industry}
                   <select value={sector} onChange={(event) => setSector(event.target.value)} className="rounded-lg border border-white/10 bg-navy-900 px-3 py-2.5 text-sm font-normal tracking-normal text-sand-50 normal-case outline-none focus:ring-2 focus:ring-gold-600">
-                    {uaeSectors.map((item) => <option key={item.id} value={item.id}>{item.en}</option>)}
+                    {uaeSectors.map((item) => <option key={item.id} value={item.id}>{locale === "ar" ? item.ar : item.en}</option>)}
                     <option value="custom">{copy.customSector}</option>
                   </select>
                 </label>
                 {sector === "custom" && (
                   <label className="grid gap-1.5 text-xs font-semibold tracking-wide text-sand-50/60 uppercase">{copy.customLabel}
-                    <input value={custom} onChange={(event) => setCustom(event.target.value)} placeholder={copy.customPlaceholder} className="rounded-lg border border-white/10 bg-navy-900 px-3 py-2.5 text-sm font-normal tracking-normal text-sand-50 normal-case outline-none focus:ring-2 focus:ring-gold-600" />
+                    <input value={custom} onChange={(event) => setCustom(event.target.value)} placeholder={copy.customPlaceholder} className="rounded-lg border border-white/10 bg-navy-900 px-3 py-2.5 text-sm font-normal tracking-normal text-sand-50 normal-case outline-none" />
                   </label>
                 )}
                 <label className="grid gap-1.5 text-xs font-semibold tracking-wide text-sand-50/60 uppercase">{copy.targetRole}
-                  <input list="mock-titles" value={role} onChange={(event) => setRole(event.target.value)} placeholder={titles[0] ? titles[0] : copy.rolePlaceholder} className="rounded-lg border border-white/10 bg-navy-900 px-3 py-2.5 text-sm font-normal tracking-normal text-sand-50 normal-case outline-none focus:ring-2 focus:ring-gold-600" />
+                  <input list="mock-titles" value={role} onChange={(event) => setRole(event.target.value)} placeholder={titles[0] ? titles[0] : copy.rolePlaceholder} className="rounded-lg border border-white/10 bg-navy-900 px-3 py-2.5 text-sm font-normal tracking-normal text-sand-50 normal-case outline-none" />
                   <datalist id="mock-titles">{titles.map((title) => <option key={title} value={title} />)}</datalist>
                 </label>
                 <div className="grid gap-1.5 text-xs font-semibold tracking-wide text-sand-50/60 uppercase">{copy.level}
@@ -300,22 +256,29 @@ function Studio() {
                     ))}
                   </div>
                 </div>
-                <button type="button" onClick={begin} className="mt-1 inline-flex items-center justify-center gap-2 rounded-xl bg-gold-600 px-6 py-4 text-sm font-semibold text-navy-950 shadow-lg shadow-gold-600/20 transition-transform hover:scale-[1.01]"><Timer className="size-4" /> {copy.start}</button>
+                <button type="button" onClick={() => void begin()} className="mt-1 inline-flex items-center justify-center gap-2 rounded-xl bg-gold-600 px-6 py-4 text-sm font-semibold text-navy-950"><Timer className="size-4" /> {copy.start}</button>
                 <p className="m-0 text-[11px] leading-relaxed text-sand-50/50">{copy.setupNote}</p>
               </div>
             </div>
-            <div className="relative aspect-video overflow-hidden rounded-3xl shadow-2xl ring-1 ring-white/10">
-              <img src={AVATAR} alt={copy.avatarAlt} className="mock-breathe h-full w-full object-cover" />
-              <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-black/20" />
-              <span className="absolute top-4 left-4 rounded-full bg-black/55 px-3 py-1 text-[11px] font-semibold backdrop-blur">{copy.waiting}</span>
-              <div className="absolute bottom-4 left-4"><p className="m-0 text-sm font-semibold">David Mercer</p><p className="m-0 text-xs text-sand-50/70">{copy.aiRole}</p></div>
-            </div>
+            <InterviewAvatar state="idle" reducedMotion={false} speakPulse={0.2} alt={copy.avatarAlt} stateLabel={copy.waiting} />
           </div>
         </section>
       )}
-
-      {phase === "live" && <LiveCall config={config} onSession={setSessionId} onEnd={(transcript, seconds, activeSessionId) => { setLines(transcript); setSessionId(activeSessionId); void evaluate(transcript, seconds, activeSessionId); }} />}
-
+      {phase === "live" && plan && sessionId && (
+        <LiveInterview
+          config={config}
+          sessionId={sessionId}
+          greeting={plan.greeting}
+          questions={plan.questions}
+          premiumVoice={plan.premiumVoice}
+          onEnd={(finalItems) => void evaluate(finalItems, sessionId)}
+        />
+      )}
+      {phase === "live" && (!plan || !sessionId) && (
+        <section className="grid min-h-[70vh] place-items-center bg-navy-950 text-sand-50">
+          <p>{copy.connecting}</p>
+        </section>
+      )}
       {phase === "evaluating" && (
         <section className="grid min-h-[70vh] place-items-center bg-navy-950 px-6 text-center text-sand-50">
           <div>
@@ -329,405 +292,322 @@ function Studio() {
               <>
                 <h2 className="font-display text-3xl">{copy.scoreErrorTitle}</h2>
                 <p className="text-sand-50/70">{evalError}</p>
-                <div className="mt-6 flex justify-center gap-3">
-                  <button type="button" className="rounded-xl bg-gold-600 px-5 py-3 text-sm font-semibold text-navy-950" onClick={() => void evaluate(lines, duration)}>{copy.tryAgain}</button>
-                  <button type="button" className="rounded-xl bg-white/10 px-5 py-3 text-sm font-semibold" onClick={() => setPhase("setup")}>{copy.newInterview}</button>
-                </div>
+                <button type="button" className="mt-6 rounded-xl bg-gold-600 px-5 py-3 text-sm font-semibold text-navy-950" onClick={() => void evaluate(items)}>{copy.tryAgain}</button>
               </>
             )}
           </div>
         </section>
       )}
-
-      {phase === "report" && report && <Scorecard report={report} lines={lines} config={config} duration={duration} onRestart={() => setPhase("setup")} />}
+      {phase === "report" && report && <ScorecardView report={report} config={config} paid={Boolean(auth.user?.unlocked)} onRestart={() => { setPlan(null); setSessionId(null); setPhase("setup"); }} />}
       <SiteFooter />
     </div>
   );
 }
 
-function LiveCall({ config, onEnd, onSession }: { config: { industry: string; role: string; level: Level }; onEnd: (lines: Line[], seconds: number, sessionId: string | null) => void; onSession: (sessionId: string) => void }) {
-  const copy = interviewCopy(useLocale().locale);
-  const [lines, setLines] = useState<Line[]>([]);
-  const [status, setStatus] = useState<Status>("connecting");
-  const [remaining, setRemaining] = useState(CALL_SECONDS);
-  const [caption, setCaption] = useState(copy.connecting);
+function LiveInterview({
+  config,
+  sessionId,
+  greeting,
+  questions,
+  premiumVoice,
+  onEnd,
+}: {
+  config: { industry: string; role: string; level: Level; language: "en" | "ar"; cvSummary: string };
+  sessionId: string;
+  greeting: string;
+  questions: string[];
+  premiumVoice: boolean;
+  onEnd: (items: Item[]) => void;
+}) {
+  const copy = interviewCopy(config.language);
+  const [state, setState] = useState<InterviewerState>("thinking");
+  const [caption, setCaption] = useState(greeting);
+  const [answer, setAnswer] = useState("");
   const [interim, setInterim] = useState("");
-  const [typed, setTyped] = useState("");
-  const [muted, setMuted] = useState(false);
-  const [camOn, setCamOn] = useState(false);
+  const [index, setIndex] = useState(-1);
+  const [followUp, setFollowUp] = useState<string | null>(null);
+  const [items, setItems] = useState<Item[]>([]);
+  const [remaining, setRemaining] = useState(QUESTION_SECONDS);
   const [listening, setListening] = useState(false);
-  const [showLog, setShowLog] = useState(false);
-  const [voiceNote, setVoiceNote] = useState<string | null>(null);
-
-  const linesRef = useRef<Line[]>([]);
-  const startedAt = useRef(Date.now());
-  const ended = useRef(false);
-  const mutedRef = useRef(false);
-  const busy = useRef(false);
+  const [micNote, setMicNote] = useState<string | null>(null);
+  const [speakPulse, setSpeakPulse] = useState(0.2);
+  const [busy, setBusy] = useState(false);
+  const reducedMotion = useMemo(() => prefersReducedMotion(typeof window === "undefined" ? null : window.matchMedia("(prefers-reduced-motion: reduce)")), []);
   const recRef = useRef<Recognition | null>(null);
-  const finalText = useRef("");
-  const sendOnEnd = useRef(false);
-  const camRef = useRef<HTMLVideoElement | null>(null);
-  const streamRef = useRef<MediaStream | null>(null);
+  const committedRef = useRef("");
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const areaRef = useRef<HTMLTextAreaElement | null>(null);
   const warned = useRef(false);
-  const speakTimer = useRef(0);
-  const voiceRef = useRef<{ voice: SpeechSynthesisVoice | null; male: boolean }>({ voice: null, male: false });
-  const logEnd = useRef<HTMLDivElement | null>(null);
-  const interimRef = useRef("");
-  const sessionIdRef = useRef<string | null>(null);
-  const onEndRef = useRef(onEnd);
-  onEndRef.current = onEnd;
-  const onSessionRef = useRef(onSession);
-  onSessionRef.current = onSession;
-  useEffect(() => { interimRef.current = interim; }, [interim]);
+  const currentQuestion = followUp ?? (index < 0 ? greeting : questions[index] ?? "");
+  const progressLabel = followUp
+    ? copy.followUpProgress.replace("{n}", String(Math.max(1, index + 1)))
+    : index < 0
+      ? copy.introProgress
+      : copy.questionProgress.replace("{n}", String(index + 1)).replace("{total}", String(MAIN_QUESTIONS));
 
-  const Ctor = recognitionCtor();
-  const canSpeak = typeof window !== "undefined" && "speechSynthesis" in window;
-
-  const elapsed = () => (Date.now() - startedAt.current) / 1000;
-
-  useEffect(() => {
-    if (!canSpeak) return;
-    const load = () => { voiceRef.current = pickVoice(); };
-    load();
-    window.speechSynthesis.addEventListener("voiceschanged", load);
-    return () => window.speechSynthesis.removeEventListener("voiceschanged", load);
-  }, [canSpeak]);
-
-  useEffect(() => {
-    const box = logEnd.current?.parentElement?.parentElement;
-    if (box && box.scrollHeight > box.clientHeight) box.scrollTop = box.scrollHeight;
-  }, [lines, showLog]);
-
-  const finishSpeaking = useCallback(() => {
-    window.clearTimeout(speakTimer.current);
-    if (ended.current) return;
-    setStatus((prev) => (prev === "speaking" ? "listening" : prev));
+  const setAvatar = useCallback((event: Parameters<typeof nextAvatarState>[1]) => {
+    setState((current) => nextAvatarState(current, event));
   }, []);
 
-  const speak = useCallback((text: string) => {
+  const stopSpeech = useCallback(() => {
+    if (speechSynthesisAvailable()) window.speechSynthesis.cancel();
+    audioRef.current?.pause();
+    audioRef.current = null;
+  }, []);
+
+  const speak = useCallback(async (text: string) => {
     setCaption(text);
-    if (mutedRef.current || !canSpeak) {
-      setStatus("speaking");
-      window.clearTimeout(speakTimer.current);
-      speakTimer.current = window.setTimeout(finishSpeaking, Math.min(6000, 900 + text.length * 25));
+    setAvatar({ type: "speak-start" });
+    stopSpeech();
+    const finish = () => {
+      setAvatar({ type: "speak-end" });
+      setSpeakPulse(0.2);
+    };
+    if (premiumVoice) {
+      try {
+        const response = await fetch("/api/mock-interview", {
+          method: "POST",
+          credentials: "include",
+          headers: { "content-type": "application/json", ...turnstileHeaders() },
+          body: JSON.stringify({ action: "tts", ...config, sessionId, text }),
+        });
+        if (response.ok) {
+          const blob = await response.blob();
+          const url = URL.createObjectURL(blob);
+          const audio = new Audio(url);
+          audioRef.current = audio;
+          audio.ontimeupdate = () => setSpeakPulse(0.35 + ((audio.currentTime * 8) % 1) * 0.6);
+          audio.onended = () => { URL.revokeObjectURL(url); finish(); };
+          audio.onerror = finish;
+          await audio.play();
+          return;
+        }
+      } catch {
+        /* fall back to browser speech */
+      }
+    }
+    if (!speechSynthesisAvailable()) {
+      window.setTimeout(finish, Math.min(5000, 800 + text.length * 20));
       return;
     }
-    const synth = window.speechSynthesis;
-    synth.cancel();
     const utterance = new SpeechSynthesisUtterance(text);
-    const picked = voiceRef.current.voice ? voiceRef.current : pickVoice();
-    if (picked.voice) utterance.voice = picked.voice;
-    utterance.lang = picked.voice?.lang ?? "en-US";
-    utterance.rate = 1;
-    utterance.pitch = picked.male ? 0.95 : 0.72;
-    utterance.onstart = () => setStatus("speaking");
-    utterance.onend = finishSpeaking;
-    utterance.onerror = finishSpeaking;
-    setStatus("speaking");
-    synth.speak(utterance);
-    window.clearTimeout(speakTimer.current);
-    speakTimer.current = window.setTimeout(finishSpeaking, 4000 + text.split(/\s+/).length * 520);
-  }, [canSpeak, finishSpeaking]);
+    const voice = pickVoice(config.language);
+    if (voice) utterance.voice = voice;
+    utterance.lang = voice?.lang ?? (config.language === "ar" ? "ar-AE" : "en-US");
+    utterance.onstart = () => setAvatar({ type: "speak-start" });
+    utterance.onboundary = (event) => setSpeakPulse(0.35 + ((event.charIndex % 7) / 10));
+    utterance.onend = finish;
+    utterance.onerror = finish;
+    window.speechSynthesis.speak(utterance);
+  }, [config, premiumVoice, sessionId, setAvatar, stopSpeech]);
 
-  const stopAll = useCallback(() => {
-    window.clearTimeout(speakTimer.current);
-    if (canSpeak) window.speechSynthesis.cancel();
-    sendOnEnd.current = false;
-    try { recRef.current?.abort(); } catch { /* ignore */ }
-    streamRef.current?.getTracks().forEach((track) => track.stop());
-    streamRef.current = null;
-  }, [canSpeak]);
-
-  const hangUp = useCallback(() => {
-    if (ended.current) return;
-    ended.current = true;
-    stopAll();
-    const pending = finalText.current.trim();
-    const transcript = pending ? [...linesRef.current, { role: "candidate" as const, text: pending }] : linesRef.current;
-    onEndRef.current(transcript, Math.min(CALL_SECONDS, elapsed()), sessionIdRef.current);
-  }, [stopAll]);
-
-  const ask = useCallback(async (history: Line[]) => {
-    busy.current = true;
-    setStatus("thinking");
-    try {
-      const payload = await callApi<{ reply: string; sessionId?: string }>({ action: "turn", ...config, sessionId: sessionIdRef.current ?? undefined, messages: history });
-      if (payload.sessionId) {
-        sessionIdRef.current = payload.sessionId;
-        onSessionRef.current(payload.sessionId);
-      }
-      const { reply } = payload;
-      if (ended.current) return;
-      const next = [...history, { role: "interviewer" as const, text: reply }];
-      linesRef.current = next;
-      setLines(next);
-      speak(reply);
-    } catch (caught) {
-      if (ended.current) return;
-      toast.error(caught instanceof Error ? caught.message : copy.interviewerError);
-      setStatus("listening");
-      setCaption(history.length ? copy.hiccup : copy.connectOpenFail);
-    } finally {
-      busy.current = false;
-    }
-  }, [config, speak]);
-
-  const submit = useCallback((text: string): boolean => {
-    const clean = text.trim();
-    if (!clean || ended.current) return false;
-    if (busy.current) {
-      toast.message(copy.stillResponding);
-      return false;
-    }
-    if (canSpeak) window.speechSynthesis.cancel();
-    const next = [...linesRef.current, { role: "candidate" as const, text: clean }];
-    linesRef.current = next;
-    setLines(next);
-    setInterim("");
-    void ask(next);
-    return true;
-  }, [ask, canSpeak]);
-
-  // Open the call.
-  const opened = useRef(false);
   useEffect(() => {
-    ended.current = false;
-    if (!opened.current) {
-      opened.current = true;
-      startedAt.current = Date.now();
-      void ask([]);
-    }
-    return () => {
-      ended.current = true;
-      stopAll();
-    };
+    void speak(greeting).then(() => undefined);
+    return () => stopSpeech();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Hard 5:00 countdown.
   useEffect(() => {
+    warned.current = false;
+    setRemaining(QUESTION_SECONDS);
     const id = window.setInterval(() => {
-      const left = CALL_SECONDS - elapsed();
-      setRemaining(left);
-      if (left <= 30 && !warned.current) {
-        warned.current = true;
-        toast.warning(copy.timeWarning);
-      }
-      if (left <= 0) hangUp();
-    }, 250);
+      setRemaining((value) => {
+        const next = value - 1;
+        if (next === 30 && !warned.current) {
+          warned.current = true;
+          toast.warning(copy.timeWarning);
+        }
+        return next;
+      });
+    }, 1000);
     return () => window.clearInterval(id);
-  }, [hangUp]);
+  }, [copy.timeWarning, currentQuestion]);
 
-  function toggleMute() {
-    const next = !muted;
-    setMuted(next);
-    mutedRef.current = next;
-    if (next && canSpeak) {
-      window.speechSynthesis.cancel();
-      finishSpeaking();
-    }
-  }
+  useEffect(() => {
+    const node = areaRef.current;
+    if (!node) return;
+    node.style.height = "auto";
+    node.style.height = Math.min(280, Math.max(120, node.scrollHeight)) + "px";
+  }, [answer, interim]);
 
-  async function toggleCam() {
-    if (camOn) {
-      streamRef.current?.getTracks().forEach((track) => track.stop());
-      streamRef.current = null;
-      setCamOn(false);
-      return;
-    }
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" }, audio: false });
-      streamRef.current = stream;
-      setCamOn(true);
-      window.setTimeout(() => { if (camRef.current) camRef.current.srcObject = stream; }, 0);
-    } catch {
-      toast.error(copy.noCamera);
-    }
+  function stopMic() {
+    try { recRef.current?.stop(); } catch { /* ignore */ }
+    recRef.current = null;
+    setListening(false);
+    setAvatar({ type: "listen-end" });
   }
 
   function toggleMic() {
+    const Ctor = recognitionCtor();
     if (!Ctor) {
-      setVoiceNote(copy.noMic);
+      setMicNote(copy.noMic);
       return;
     }
     if (listening) {
-      sendOnEnd.current = true;
-      try { recRef.current?.stop(); } catch { /* ignore */ }
+      stopMic();
       return;
     }
-    if (busy.current) {
-      toast.message(copy.oneMoment);
-      return;
-    }
-    if (canSpeak) window.speechSynthesis.cancel();
-    window.clearTimeout(speakTimer.current);
+    stopSpeech();
     const rec = new Ctor();
-    rec.lang = "en-US";
+    rec.lang = recognitionLang(config.language, navigator.language);
     rec.continuous = true;
     rec.interimResults = true;
-    finalText.current = "";
-    sendOnEnd.current = true;
+    committedRef.current = answer;
     rec.onresult = (event) => {
+      let finals = "";
       let live = "";
       for (let i = event.resultIndex; i < event.results.length; i += 1) {
         const result = event.results[i]!;
-        if (result.isFinal) finalText.current += " " + result[0].transcript;
+        if (result.isFinal) finals += " " + result[0].transcript;
         else live += result[0].transcript;
       }
-      setInterim((finalText.current + " " + live).trim());
+      if (finals.trim()) {
+        committedRef.current = mergeTranscript(committedRef.current, finals, "");
+        setAnswer(committedRef.current);
+      }
+      setInterim(live.trim());
     };
     rec.onerror = (event) => {
-      if (event.error === "not-allowed" || event.error === "service-not-allowed") setVoiceNote(copy.micBlocked);
-      else if (event.error === "no-speech") setVoiceNote(copy.noSpeech);
+      if (event.error === "not-allowed" || event.error === "service-not-allowed") setMicNote(copy.micBlocked);
+      else if (event.error === "no-speech") setMicNote(copy.noSpeech);
+      else setMicNote(copy.micStartFail);
     };
     rec.onend = () => {
       setListening(false);
       recRef.current = null;
-      const text = (finalText.current || "").trim() || interimRef.current.trim();
-      finalText.current = "";
-      if (ended.current) return;
-      setStatus((prev) => (prev === "recording" ? "listening" : prev));
-      if (sendOnEnd.current && text) { if (!submit(text)) setTyped(text); }
-      else setInterim("");
+      setInterim("");
+      setAvatar({ type: "listen-end" });
     };
     try {
       rec.start();
       recRef.current = rec;
-      setVoiceNote(null);
+      setMicNote(copy.micLive);
       setListening(true);
-      setStatus("recording");
+      setAvatar({ type: "listen-start" });
     } catch {
-      setVoiceNote(copy.micStartFail);
+      setMicNote(copy.micStartFail);
     }
   }
 
-  const speaking = status === "speaking";
-  const urgent = remaining <= 30;
-  const statusLabel: Record<Status, string> = {
-    connecting: copy.connecting,
+  async function submit(skipped = false) {
+    if (busy) return;
+    stopMic();
+    stopSpeech();
+    const text = skipped ? "" : mergeTranscript(answer, "", interim);
+    if (index < 0) {
+      setIndex(0);
+      setAnswer("");
+      setInterim("");
+      await speak(questions[0] ?? greeting);
+      return;
+    }
+    const item: Item = { kind: followUp ? "followup" : "main", question: currentQuestion, answer: text };
+    const nextItems = [...items, item];
+    setItems(nextItems);
+    setAnswer("");
+    setInterim("");
+    if (followUp) {
+      setFollowUp(null);
+      if (index + 1 >= questions.length) {
+        onEnd(nextItems);
+        return;
+      }
+      setIndex(index + 1);
+      await speak(questions[index + 1]!);
+      return;
+    }
+    setBusy(true);
+    setAvatar({ type: "think-start" });
+    try {
+      const result = await callApi<{ askFollowUp: boolean; followUp: string | null }>({
+        action: "followup",
+        ...config,
+        sessionId,
+        question: currentQuestion,
+        answer: text,
+      });
+      if (result.askFollowUp && result.followUp) {
+        setFollowUp(result.followUp);
+        await speak(result.followUp);
+        return;
+      }
+    } catch {
+      /* continue without a follow-up */
+    } finally {
+      setBusy(false);
+      setAvatar({ type: "think-end" });
+    }
+    if (index + 1 >= questions.length) {
+      onEnd(nextItems);
+      return;
+    }
+    setIndex(index + 1);
+    await speak(questions[index + 1]!);
+  }
+
+  const labels: Record<InterviewerState, string> = {
+    idle: copy.idle,
     speaking: copy.speaking,
     listening: copy.listening,
     thinking: copy.thinking,
-    recording: copy.listening,
   };
+  const urgent = remaining <= 30;
+  const visibleAnswer = mergeTranscript(answer, "", interim);
 
   return (
     <section className="bg-navy-950 text-sand-50">
-      <div className="mx-auto grid max-w-7xl gap-5 px-3 py-5 sm:px-6 lg:grid-cols-[1fr_340px] lg:py-8">
+      <div className="mx-auto grid max-w-7xl gap-5 px-3 py-5 sm:px-6 lg:grid-cols-[1.1fr_0.9fr] lg:py-8">
         <div>
-          <div className={"relative aspect-[4/5] overflow-hidden rounded-3xl bg-black shadow-2xl transition-shadow duration-300 sm:aspect-video " + (speaking ? "ring-4 ring-gold-500/80 shadow-gold-600/30" : "ring-1 ring-white/10")}>
-            <img src={AVATAR} alt={copy.avatarAlt} className={"mock-breathe h-full w-full object-cover " + (speaking ? "mock-talking" : "")} />
-            <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-black/40" />
-            <div className="absolute top-3 left-3 flex flex-wrap items-center gap-2 sm:top-4 sm:left-4">
-              <span className="flex items-center gap-1.5 rounded-full bg-red-600 px-2.5 py-1 text-[10px] font-bold tracking-widest text-white uppercase"><span className="size-1.5 animate-pulse rounded-full bg-white" /> {copy.live}</span>
-              <span className="rounded-full bg-black/55 px-2.5 py-1 text-[11px] font-semibold backdrop-blur">HD</span>
-              <span className="hidden rounded-full bg-black/55 px-2.5 py-1 text-[11px] backdrop-blur sm:inline">{config.industry}{config.role ? " · " + config.role : ""} · {config.level}</span>
-            </div>
-            <div className={"absolute top-3 right-3 flex items-center gap-1.5 rounded-full px-3 py-1.5 font-mono text-sm font-bold backdrop-blur sm:top-4 sm:right-4 sm:text-base " + (urgent ? "animate-pulse bg-red-600 text-white" : remaining <= 60 ? "bg-gold-600 text-navy-950" : "bg-black/55 text-white")}>
-              <Timer className="size-4" /> {clock(remaining)}
-            </div>
-            {urgent && remaining > 0 && <div className="absolute top-14 left-1/2 -translate-x-1/2 rounded-full bg-red-600/90 px-3 py-1 text-xs font-semibold">{copy.wrapUp}</div>}
-
-            <div className="absolute right-3 bottom-3 left-3 sm:right-4 sm:bottom-4 sm:left-4">
-              <div className="mb-3 flex items-center gap-3">
-                <div className="flex h-6 items-end gap-[3px]" aria-hidden="true">
-                  {[0, 1, 2, 3, 4, 5, 6].map((bar) => (
-                    <span key={bar} className={"w-[4px] rounded-full bg-gold-500 " + (speaking ? "mock-eq" : "h-[4px] opacity-50")} style={speaking ? { animationDelay: bar * 0.09 + "s", animationDuration: 0.55 + (bar % 3) * 0.17 + "s" } : undefined} />
-                  ))}
-                </div>
-                <div>
-                  <p className="m-0 text-sm font-semibold">David Mercer</p>
-                  <p className="m-0 text-[11px] text-sand-50/70">{copy.aiRole} · <span className={status === "thinking" ? "text-gold-500" : status === "recording" ? "text-emerald-400" : ""}>{statusLabel[status]}</span></p>
-                </div>
-              </div>
-              <p aria-live="polite" className="m-0 max-w-3xl rounded-2xl bg-black/60 px-4 py-3 text-sm leading-relaxed backdrop-blur sm:text-base">{caption}</p>
-              {interim && <p className="mt-2 mb-0 max-w-3xl rounded-2xl bg-emerald-900/70 px-4 py-2 text-sm italic backdrop-blur">{copy.you}: {interim}</p>}
-            </div>
-
-            {camOn && (
-              <video ref={camRef} autoPlay playsInline muted className="absolute top-14 right-3 w-24 -scale-x-100 rounded-xl object-cover ring-2 ring-white/30 sm:top-16 sm:right-4 sm:w-44" style={{ aspectRatio: "4 / 3" }} />
-            )}
-          </div>
-
-          <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
-            <button type="button" onClick={toggleMute} aria-pressed={muted} className={"grid size-12 place-items-center rounded-full " + (muted ? "bg-white text-navy-900" : "bg-white/10")} title={muted ? copy.unmute : copy.mute} aria-label={muted ? copy.unmuteAria : copy.muteAria}>{muted ? <VolumeX className="size-5" /> : <Volume2 className="size-5" />}</button>
-            <button type="button" onClick={toggleMic} className={"relative flex h-16 items-center gap-2 rounded-full px-6 text-sm font-semibold shadow-lg transition-colors " + (listening ? "bg-emerald-600 text-white" : "bg-gold-600 text-navy-950")} aria-label={listening ? copy.sendAnswer : copy.tapSpeak}>
-              {listening && <span className="absolute inset-0 animate-ping rounded-full bg-emerald-500/40" />}
-              <span className="relative flex items-center gap-2">{listening ? <MicOff className="size-5" /> : <Mic className="size-5" />} {listening ? copy.sendAnswer : copy.tapSpeak}</span>
-            </button>
-            <button type="button" onClick={() => void toggleCam()} className={"grid size-12 place-items-center rounded-full " + (camOn ? "bg-white text-navy-900" : "bg-white/10")} title={camOn ? copy.camOff : copy.camOn} aria-label={camOn ? copy.camOff : copy.camOn}>{camOn ? <Camera className="size-5" /> : <CameraOff className="size-5" />}</button>
-            <button type="button" onClick={hangUp} className="flex h-12 items-center gap-2 rounded-full bg-red-600 px-5 text-sm font-semibold text-white shadow-lg hover:bg-red-700"><PhoneOff className="size-5" /> {copy.hangUp}</button>
-          </div>
-          {voiceNote && <p className="mt-3 text-center text-xs text-gold-500">{voiceNote}</p>}
-
-          <form className="mx-auto mt-4 flex max-w-3xl gap-2" onSubmit={(event) => { event.preventDefault(); if (submit(typed)) setTyped(""); }}>
-            <input value={typed} onChange={(event) => setTyped(event.target.value)} placeholder={copy.typePlaceholder} className="min-w-0 flex-1 rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-sand-50 outline-none placeholder:text-sand-50/40 focus:ring-2 focus:ring-gold-600" />
-            <button type="submit" disabled={!typed.trim() || status === "thinking" || status === "connecting"} className="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-3 text-sm font-semibold text-navy-900 disabled:opacity-40"><Send className="size-4" /> {copy.send}</button>
-          </form>
+          <InterviewAvatar state={busy ? "thinking" : state} reducedMotion={reducedMotion} speakPulse={speakPulse} caption={caption} alt={copy.avatarAlt} stateLabel={labels[busy ? "thinking" : state]} />
+          <p className="mt-3 text-sm text-sand-50/70">David Mercer · {copy.aiRole}</p>
+          <p aria-live="polite" className="mt-3 rounded-2xl bg-black/50 px-4 py-3 text-sm leading-relaxed sm:text-base">{caption}</p>
         </div>
-
-        <aside className="rounded-3xl bg-white/5 p-4 ring-1 ring-white/10 lg:max-h-[calc(100vh-8rem)] lg:overflow-y-auto">
-          <button type="button" className="flex w-full items-center justify-between text-left text-[11px] font-semibold tracking-widest text-gold-500 uppercase lg:pointer-events-none" onClick={() => setShowLog(!showLog)}>{copy.transcript} <ChevronDown className={"size-4 lg:hidden " + (showLog ? "rotate-180" : "")} /></button>
-          <div className={"mt-3 gap-3 " + (showLog ? "grid" : "hidden lg:grid")}>
-            {lines.length === 0 && <p className="m-0 text-xs text-sand-50/50">{copy.transcriptEmpty}</p>}
-            {lines.map((line, index) => (
-              <div key={index} className={"rounded-2xl px-3 py-2 text-sm leading-relaxed " + (line.role === "interviewer" ? "bg-white/10" : "ml-6 bg-gold-600/20")}>
-                <p className="m-0 text-[10px] font-semibold tracking-widest text-sand-50/50 uppercase">{line.role === "interviewer" ? "David" : copy.you}</p>
-                {line.text}
-              </div>
-            ))}
-            <div ref={logEnd} />
+        <div className="rounded-3xl bg-white/5 p-4 ring-1 ring-white/10 sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="m-0 text-sm font-semibold text-gold-500">{progressLabel}</p>
+            <p className={"m-0 flex items-center gap-1.5 rounded-full px-3 py-1 font-mono text-sm font-bold " + (urgent ? "bg-red-600 text-white" : "bg-black/40")}><Timer className="size-4" /> {clock(Math.max(0, remaining))}</p>
           </div>
-        </aside>
+          {urgent && remaining > 0 && <p className="mt-2 text-xs text-gold-500">{copy.wrapUp}</p>}
+          {remaining <= 0 && <p className="mt-2 text-xs text-gold-500">{copy.timeUp}</p>}
+          <label className="mt-4 grid gap-2 text-xs font-semibold tracking-wide text-sand-50/60 uppercase">{copy.yourAnswer}
+            <textarea
+              ref={areaRef}
+              value={visibleAnswer}
+              onChange={(event) => { setAnswer(event.target.value); setInterim(""); }}
+              placeholder={copy.typePlaceholder}
+              className="min-h-[120px] w-full resize-none rounded-2xl border border-white/10 bg-navy-900 px-4 py-3 text-sm font-normal tracking-normal text-sand-50 normal-case outline-none focus:ring-2 focus:ring-gold-600"
+            />
+          </label>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <button type="button" onClick={toggleMic} className={"inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold " + (listening ? "bg-emerald-600 text-white" : "bg-gold-600 text-navy-950")}>
+              {listening ? <MicOff className="size-4" /> : <Mic className="size-4" />} {listening ? copy.stopMic : copy.tapSpeak}
+            </button>
+            <button type="button" onClick={() => void speak(currentQuestion)} className="inline-flex items-center gap-2 rounded-full bg-white/10 px-4 py-2 text-sm font-semibold"><Volume2 className="size-4" /> {copy.repeat}</button>
+            <button type="button" onClick={() => void submit(true)} className="inline-flex items-center gap-2 rounded-full bg-white/10 px-4 py-2 text-sm font-semibold"><SkipForward className="size-4" /> {copy.skip}</button>
+            <button type="button" disabled={busy} onClick={() => void submit(false)} className="inline-flex items-center gap-2 rounded-full bg-white px-4 py-2 text-sm font-semibold text-navy-900 disabled:opacity-40"><Send className="size-4" /> {index < 0 ? copy.beginQuestions : copy.submitAnswer}</button>
+          </div>
+          <p className="mt-3 text-xs text-sand-50/60">{listening ? copy.micLive : copy.micIdle}{micNote ? " · " + micNote : ""}</p>
+          {!speechSynthesisAvailable() && <p className="mt-2 text-xs text-gold-500">{copy.noSpeechSynth}</p>}
+        </div>
       </div>
     </section>
   );
 }
 
-function Ring({ value }: { value: number }) {
-  const copy = interviewCopy(useLocale().locale);
-  const r = 54;
-  const c = 2 * Math.PI * r;
-  const color = value >= 80 ? "#047857" : value >= 62 ? "#c5a47e" : "#b42318";
-  return (
-    <svg viewBox="0 0 128 128" className="size-40 sm:size-48">
-      <circle cx="64" cy="64" r={r} fill="none" stroke="rgba(255,255,255,0.12)" strokeWidth="10" />
-      <circle cx="64" cy="64" r={r} fill="none" stroke={color} strokeWidth="10" strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c - (c * Math.max(0, Math.min(100, value))) / 100} transform="rotate(-90 64 64)" style={{ transition: "stroke-dashoffset 1.2s ease" }} />
-      <text x="64" y="62" textAnchor="middle" fill="#fbfaf7" fontSize="34" fontFamily="Newsreader, Georgia, serif">{value}</text>
-      <text x="64" y="84" textAnchor="middle" fill="rgba(251,250,247,0.6)" fontSize="11">{copy.outOf}</text>
-    </svg>
-  );
-}
-
-function Scorecard({ report, lines, config, duration, onRestart }: { report: Report; lines: Line[]; config: { industry: string; role: string; level: Level }; duration: number; onRestart: () => void }) {
-  const copy = interviewCopy(useLocale().locale);
-  const [showTranscript, setShowTranscript] = useState(false);
-  const bars = [
-    { label: copy.communication, value: report.scores.communication },
-    { label: copy.star, value: report.scores.starEvidence },
-    { label: copy.industryDepth, value: report.scores.industryDepth },
-    { label: copy.uaeReady, value: report.scores.uaeReadiness },
-  ];
-  const linkify = (text: string) => text.split(/(\/toolkit|\/builder)/g).map((part, index) => part === "/toolkit" || part === "/builder" ? <Link key={index} to={part} className="font-semibold text-gold-700">{part === "/toolkit" ? copy.theToolkit : copy.theBuilder}</Link> : part);
+function ScorecardView({ report, config, paid, onRestart }: { report: Scorecard; config: { industry: string; role: string; level: Level; language: "en" | "ar" }; paid: boolean; onRestart: () => void }) {
+  const copy = interviewCopy(config.language);
+  const bandLabel = copy.bands[report.band as keyof typeof copy.bands] ?? report.band;
+  async function downloadPdf() {
+    const blob = await generateInterviewPdf(report, config.language, `${config.role} · ${config.industry}`);
+    await deliverFile(blob, "cv-gulf-pro-interview-scorecard.pdf");
+  }
   return (
     <>
       <section className="bg-navy-950 text-sand-50">
-        <div className="mx-auto grid max-w-6xl items-center gap-8 px-6 py-12 md:grid-cols-[auto_1fr]">
-          <Ring value={report.overallScore} />
-          <div>
-            <p className="m-0 text-[11px] font-semibold tracking-widest text-gold-500 uppercase">{copy.scorecardEyebrow} · {clock(duration)} {copy.call}</p>
-            <h1 className="font-display mt-2 text-4xl sm:text-5xl">{report.verdict}</h1>
-            <p className="text-sand-50/70">{config.industry}{config.role ? " · " + config.role : ""} · {copy.levels[config.level]} · {copy.aiInterviewer}</p>
-            <div className="mt-6 grid gap-3 sm:grid-cols-2">
-              {bars.map((bar) => (
-                <div key={bar.label}>
-                  <div className="flex justify-between text-sm"><span>{bar.label}</span><span className="font-semibold">{bar.value}</span></div>
-                  <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full bg-gold-500 transition-all duration-1000" style={{ width: bar.value + "%" }} /></div>
-                </div>
-              ))}
-            </div>
-          </div>
+        <div className="mx-auto max-w-6xl px-6 py-12">
+          <p className="m-0 text-[11px] font-semibold tracking-widest text-gold-500 uppercase">{copy.scorecardEyebrow}</p>
+          <h1 className="font-display mt-2 text-4xl sm:text-5xl">{report.overallScore}<span className="text-xl text-sand-50/50">/100</span> · {bandLabel}</h1>
+          <p className="text-sand-50/70">{config.industry}{config.role ? " · " + config.role : ""} · {copy.levels[config.level]}</p>
         </div>
       </section>
       <main className="mx-auto grid max-w-6xl gap-6 px-6 py-10">
@@ -737,38 +617,39 @@ function Scorecard({ report, lines, config, duration, onRestart }: { report: Rep
             <ul className="mt-4 grid gap-3 p-0">{report.strengths.map((item) => <li key={item} className="flex list-none gap-3 text-sm leading-relaxed"><Check className="mt-0.5 size-4 shrink-0 text-emerald-700" />{item}</li>)}</ul>
           </article>
           <article className="rounded-3xl bg-white p-6 shadow-sm ring-1 ring-black/5">
-            <h2 className="font-display m-0 flex items-center gap-2 text-2xl"><Sparkles className="size-5 text-gold-700" /> {copy.coaching}</h2>
-            <ul className="mt-4 grid gap-3 p-0">{report.improvements.map((item) => <li key={item} className="flex list-none gap-3 text-sm leading-relaxed"><ArrowRight className="mt-0.5 size-4 shrink-0 text-gold-700" />{item}</li>)}</ul>
+            <h2 className="font-display m-0 flex items-center gap-2 text-2xl"><Sparkles className="size-5 text-gold-700" /> {copy.fixes}</h2>
+            <ul className="mt-4 grid gap-3 p-0">{report.fixes.map((item) => <li key={item} className="flex list-none gap-3 text-sm leading-relaxed"><ArrowRight className="mt-0.5 size-4 shrink-0 text-gold-700" />{item}</li>)}</ul>
           </article>
         </div>
         <article className="rounded-3xl bg-sand-100 p-6 ring-1 ring-black/5">
-          <h2 className="font-display m-0 text-2xl">{copy.nextSteps}</h2>
-          <ol className="mt-4 grid gap-2 pl-5 text-sm leading-relaxed">{report.nextSteps.map((item) => <li key={item}>{linkify(item)}</li>)}</ol>
-          <div className="mt-4 flex flex-wrap gap-2 text-xs font-semibold">
-            <Link to="/toolkit" className="rounded-full bg-white px-3 py-1.5 text-navy-900 no-underline ring-1 ring-black/10">{copy.checklist}</Link>
-            <Link to="/builder" className="rounded-full bg-white px-3 py-1.5 text-navy-900 no-underline ring-1 ring-black/10">{copy.strengthen}</Link>
-            <Link to="/applications" className="rounded-full bg-white px-3 py-1.5 text-navy-900 no-underline ring-1 ring-black/10">{copy.myApps}</Link>
-          </div>
+          <h2 className="font-display m-0 text-2xl">{copy.practicePlan}</h2>
+          <p className="mt-3 text-sm leading-relaxed">{report.practicePlan}</p>
         </article>
-        <article className="rounded-3xl bg-white p-6 shadow-sm ring-1 ring-black/5">
-          <button type="button" className="flex w-full items-center justify-between text-left" onClick={() => setShowTranscript(!showTranscript)}>
-            <span className="font-display text-2xl">{copy.fullTranscript}</span>
-            <ChevronDown className={"size-5 transition-transform " + (showTranscript ? "rotate-180" : "")} />
-          </button>
-          {showTranscript && (
-            <div className="mt-4 grid gap-3">
-              {lines.length === 0 && <p className="text-sm text-navy-900/60">{copy.noTranscript}</p>}
-              {lines.map((line, index) => (
-                <div key={index} className={"rounded-2xl px-4 py-3 text-sm leading-relaxed " + (line.role === "interviewer" ? "bg-sand-50" : "ml-8 bg-gold-600/15")}>
-                  <p className="m-0 text-[10px] font-semibold tracking-widest text-navy-900/50 uppercase">{line.role === "interviewer" ? "David Mercer" : copy.you}</p>
-                  {line.text}
-                </div>
+        {report.questions.map((item, index) => (
+          <article key={index} className="rounded-3xl bg-white p-6 shadow-sm ring-1 ring-black/5">
+            <p className="m-0 text-[11px] font-semibold tracking-widest text-gold-700 uppercase">{copy.questionProgress.replace("{n}", String(index + 1)).replace("{total}", String(report.questions.length))}</p>
+            <h3 className="font-display mt-2 text-2xl">{item.question}</h3>
+            <blockquote className="mt-3 rounded-2xl bg-sand-50 px-4 py-3 text-sm leading-relaxed">“{item.answer || copy.emptyAnswer}”</blockquote>
+            {item.shortAnswer && <p className="mt-2 text-sm font-semibold text-red-700">{copy.shortAnswerCallout}</p>}
+            <div className="mt-4 grid gap-2 sm:grid-cols-5 text-xs">
+              {([
+                [copy.relevance, item.scores.relevance],
+                [copy.structure, item.scores.structure],
+                [copy.specificity, item.scores.specificity],
+                [copy.communication, item.scores.communication],
+                [copy.roleFit, item.scores.roleFit],
+              ] as const).map(([label, value]) => (
+                <div key={label} className="rounded-xl bg-sand-50 px-3 py-2"><span className="block text-navy-900/60">{label}</span><strong>{value}/10</strong></div>
               ))}
             </div>
-          )}
-        </article>
-        <div className="flex justify-center">
-          <button type="button" onClick={onRestart} className="inline-flex items-center gap-2 rounded-xl bg-navy-900 px-7 py-4 text-sm font-semibold text-sand-50 shadow-lg"><RotateCcw className="size-4" /> {copy.newInterview}</button>
+            <p className="mt-4 text-sm"><strong>{copy.whatStrong}:</strong> {item.strong}</p>
+            <p className="text-sm"><strong>{copy.whatMissing}:</strong> {item.missing}</p>
+            <p className="text-sm"><strong>{copy.modelAnswer}:</strong> {item.modelAnswer}</p>
+          </article>
+        ))}
+        <div className="flex flex-wrap justify-center gap-3">
+          {paid && <button type="button" onClick={() => void downloadPdf()} className="inline-flex items-center gap-2 rounded-xl bg-gold-600 px-6 py-3 text-sm font-semibold text-navy-950"><Download className="size-4" /> {copy.downloadPdf}</button>}
+          <button type="button" onClick={onRestart} className="inline-flex items-center gap-2 rounded-xl bg-navy-900 px-6 py-3 text-sm font-semibold text-sand-50"><RotateCcw className="size-4" /> {copy.newInterview}</button>
         </div>
         <p className="text-center text-xs text-navy-900/50">{copy.practiceOnly}</p>
       </main>

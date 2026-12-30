@@ -125,9 +125,39 @@
 .control:focus { box-shadow: 0 0 0 2px #c5a47e; }
 
 /* Mock interview call */
-@keyframes mock-breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.012) translateY(-0.25%); } }
-@keyframes mock-talk { 0%, 100% { transform: scale(1.012); } 50% { transform: scale(1.02) translateY(-0.4%); } }
-@keyframes mock-eq { 0%, 100% { height: 4px; } 50% { height: 22px; } }
-.mock-breathe { animation: mock-breathe 6s ease-in-out infinite; transform-origin: 50% 35%; }
-.mock-breathe.mock-talking { animation: mock-talk 2.4s ease-in-out infinite; }
-.mock-eq { height: 4px; animation-name: mock-eq; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+@keyframes interview-breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.014) translateY(-0.3%); } }
+@keyframes interview-talk { 0%, 100% { transform: scale(1.012); } 50% { transform: scale(1.022) translateY(-0.45%); } }
+@keyframes interview-listen { 0%, 100% { transform: scale(1.006); } 50% { transform: scale(1.012); } }
+@keyframes interview-think { 0%, 100% { filter: brightness(1); } 50% { filter: brightness(0.92); } }
+.interview-avatar { aspect-ratio: 16 / 10; }
+.interview-breathe { animation: interview-breathe 5.5s ease-in-out infinite; transform-origin: 50% 32%; }
+.interview-talking { animation: interview-talk 1.8s ease-in-out infinite; }
+.interview-listening { animation: interview-listen 2.8s ease-in-out infinite; }
+.interview-thinking { animation: interview-think 1.6s ease-in-out infinite; }
+.interview-blink {
+  position: absolute;
+  top: 27.5%;
+  left: 50%;
+  width: 18%;
+  height: 3.2%;
+  transform: translateX(-50%);
+  border-radius: 999px;
+  background: linear-gradient(#c4a48a, #b08970);
+  opacity: 0.88;
+  pointer-events: none;
+}
+.interview-mouth {
+  position: absolute;
+  top: 39.5%;
+  left: 50%;
+  width: 7.5%;
+  height: 2.4%;
+  border-radius: 0 0 999px 999px;
+  background: rgba(92, 42, 42, 0.55);
+  transform-origin: 50% 0;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .interview-breathe, .interview-talking, .interview-listening, .interview-thinking { animation: none !important; }
+  .interview-blink, .interview-mouth { display: none; }
+}
