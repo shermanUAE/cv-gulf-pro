@@ -481,7 +481,7 @@ function LiveInterview({
     try {
       rec.start();
       recRef.current = rec;
-      setMicNote(copy.micLive);
+      setMicNote(null);
       setListening(true);
       setAvatar({ type: "listen-start" });
     } catch {
@@ -627,7 +627,7 @@ function ScorecardView({ report, config, paid, onRestart }: { report: Scorecard;
         </article>
         {report.questions.map((item, index) => (
           <article key={index} className="rounded-3xl bg-white p-6 shadow-sm ring-1 ring-black/5">
-            <p className="m-0 text-[11px] font-semibold tracking-widest text-gold-700 uppercase">{copy.questionProgress.replace("{n}", String(index + 1)).replace("{total}", String(report.questions.length))}</p>
+            <p className="m-0 text-[11px] font-semibold tracking-widest text-gold-700 uppercase">{copy.answerLabel.replace("{n}", String(index + 1))}</p>
             <h3 className="font-display mt-2 text-2xl">{item.question}</h3>
             <blockquote className="mt-3 rounded-2xl bg-sand-50 px-4 py-3 text-sm leading-relaxed">“{item.answer || copy.emptyAnswer}”</blockquote>
             {item.shortAnswer && <p className="mt-2 text-sm font-semibold text-red-700">{copy.shortAnswerCallout}</p>}

@@ -225,10 +225,13 @@ function groundedQuestion(item: InterviewItem, raw: Partial<Scorecard["questions
     communication: clampScore(raw?.scores?.communication),
     roleFit: clampScore(raw?.scores?.roleFit),
   };
-  if (short) {
-    for (const key of Object.keys(scores) as (keyof typeof scores)[]) scores[key] = Math.min(scores[key], empty ? 1 : 3);
-  }
   const quoted = item.answer;
+  if (short) {
+    for (const key of Object.keys(scores) as (keyof typeof scores)[]) scores[key] = Math.min(Number.isFinite(Number(raw?.scores?.[key])) ? scores[key] : (empty ? 1 : 3), empty ? 1 : 3);
+  } else if (!raw?.scores) {
+    const fallback = words >= 40 ? 6 : 5;
+    for (const key of Object.keys(scores) as (keyof typeof scores)[]) scores[key] = fallback;
+  }
   const shortStrong = language === "ar"
     ? (empty ? "لم تُقدَّم إجابة لهذا السؤال." : `الإجابة قصيرة جدًا (${words} كلمات): «${quoted}».`)
     : (empty ? "No answer was entered for this question." : `The answer is very short (${words} words): “${quoted}”.`);
@@ -242,15 +245,24 @@ function groundedQuestion(item: InterviewItem, raw: Partial<Scorecard["questions
     : (empty
       ? "There is no candidate content to rebuild. Enter a full answer with situation, task, action, and result."
       : `Rebuild only from what was entered: “${quoted}”. Add situation, task, action, and result without inventing new facts.`);
+  const groundedStrong = language === "ar"
+    ? `استند التقييم إلى النص الذي أدخلته فقط: «${quoted}».`
+    : `Scoring used only the text you entered: “${quoted}”.`;
+  const groundedMissing = language === "ar"
+    ? "أضف موقفًا ومهمة وإجراءً ونتيجة أوضح من خبرتك الفعلية، من دون إضافة وقائع جديدة."
+    : "Add a clearer situation, task, action, and result from your real experience, without adding new facts.";
+  const groundedModel = language === "ar"
+    ? `أعد بناء الإجابة فقط مما كُتب: «${quoted}».`
+    : `Rebuild only from what was entered: “${quoted}”.`;
   return {
     question: item.question,
     answer: quoted,
     wordCount: words,
     shortAnswer: short,
     scores,
-    strong: short ? shortStrong : (raw?.strong?.trim() || shortStrong),
-    missing: short ? shortMissing : (raw?.missing?.trim() || shortMissing),
-    modelAnswer: short ? shortModel : (raw?.modelAnswer?.trim() || shortModel),
+    strong: short ? shortStrong : (raw?.strong?.trim() || groundedStrong),
+    missing: short ? shortMissing : (raw?.missing?.trim() || groundedMissing),
+    modelAnswer: short ? shortModel : (raw?.modelAnswer?.trim() || groundedModel),
   };
 }
 

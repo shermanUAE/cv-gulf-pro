@@ -101,6 +101,10 @@ describe("JSON parsing and validation", () => {
     expect(fallback.overallScore).toBeLessThanOrEqual(28);
     expect(fallback.band).toBe("Needs work");
     expect(fallback.questions[0]!.modelAnswer.toLowerCase()).toContain("no candidate content");
+    const usable = fallbackScorecard([{ kind: "main", question: "Introduce yourself.", answer: "I led a monthly close for a Dubai finance team and cut the cycle by two days using a reviewer checklist." }], "en");
+    expect(usable.questions[0]!.shortAnswer).toBe(false);
+    expect(usable.questions[0]!.strong.toLowerCase()).not.toContain("very short");
+    expect(usable.questions[0]!.scores.relevance).toBeGreaterThan(3);
     expect(isShortAnswer("")).toBe(true);
     expect(wordCount("one two three")).toBe(3);
     expect(bandFor(90)).toBe("Excellent");
