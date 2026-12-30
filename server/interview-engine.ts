@@ -257,14 +257,22 @@ export function groundedStrengths(items: InterviewItem[], language: "en" | "ar",
         "Strengths will appear here once a full answer from your real experience is entered.",
       ];
   }
-  const cited = evidence.slice(0, 3).map((item) => language === "ar"
-    ? `ذكرت: «${quoteSnippet(item.answer)}».`
-    : `You said: “${quoteSnippet(item.answer)}”.`);
+  const cited: string[] = [];
+  for (const item of evidence) {
+    if (cited.length >= 3) break;
+    cited.push(language === "ar" ? `ذكرت: «${quoteSnippet(item.answer)}».` : `You said: “${quoteSnippet(item.answer)}”.`);
+  }
+  const clauses = evidence.flatMap((item) => item.answer.split(/[.!?؟]/).map((part) => part.trim()).filter((part) => wordCount(part) >= 4));
+  for (const clause of clauses) {
+    if (cited.length >= 3) break;
+    const line = language === "ar" ? `من إجابتك: «${quoteSnippet(clause)}».` : `From your answer: “${quoteSnippet(clause)}”.`;
+    if (!cited.includes(line)) cited.push(line);
+  }
   while (cited.length < 3) {
-    const source = evidence[cited.length % evidence.length]!;
+    const source = evidence[0]!;
     cited.push(language === "ar"
-      ? `من إجابتك: «${quoteSnippet(source.answer)}».`
-      : `From your answer: “${quoteSnippet(source.answer)}”.`);
+      ? `إجابتك تضمّنت: «${quoteSnippet(source.answer)}».`
+      : `Your answer included: “${quoteSnippet(source.answer)}”.`);
   }
   if (aiStrengths?.length === 3) {
     const grounded = aiStrengths.map((line, index) => {
